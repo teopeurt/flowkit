@@ -1,0 +1,8 @@
+{
+  "operationId": "op-1",
+  "runId": "run-1",
+  "expectedRevision": 2,
+  "type": "update",
+  "name": "approve",
+  "payload": { "approved": true }
+}

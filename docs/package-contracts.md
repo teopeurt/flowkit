@@ -11,6 +11,7 @@ Only the entry points declared in each package's `package.json` `exports` map ar
 | `@teopeurt/flowkit-temporal` | `.`, `./workflow` | Published definition/runtime helpers, the Temporal workflow factory, and the orchestration activity contracts. |
 | `@teopeurt/flowkit-notify` | `.` | Notification templates, planning, adapters, delivery runtime, and testing helpers. |
 | `@teopeurt/flowkit-auth` | `.`, `./roles`, `./better-auth`, `./nest`, `./testing` | Auth contracts plus explicit role, Better Auth, Nest, and testing integrations. |
+| `@teopeurt/flowkit-cloudflare` | not published | Private Cloudflare Workflows adapter; local Miniflare tests only, not a hosted-release guarantee. |
 
 The declared internal dependency edges (dependency → dependent) are:
 
@@ -21,9 +22,11 @@ The declared internal dependency edges (dependency → dependent) are:
 - `@teopeurt/flowkit-core → @teopeurt/flowkit-temporal`
 - `@teopeurt/flowkit-consumer → @teopeurt/flowkit-temporal`
 - `@teopeurt/flowkit-temporal → @teopeurt/flowkit-definitions`
+- `@teopeurt/flowkit-core → @teopeurt/flowkit-cloudflare`
 
 `@teopeurt/flowkit-notify` and `@teopeurt/flowkit-auth` have no declared FlowKit package dependency.
 `@teopeurt/flowkit-definitions` ships its schema as `schema/flowdefinition.schema.json` alongside its
 runtime entry point. Refer to the individual READMEs for usage. Every package emits ESM, CommonJS, and declaration artifacts under `dist/`.
 
 Packages are published on npmjs.org; installing them needs no token or registry configuration. Releases are mirrored to GitHub Packages, which requires a `read:packages` token and repository access.
+See [Durable execution](durable-execution.md) for the backend capability matrix and operational limits.

@@ -23,6 +23,19 @@ export const FLOWKIT_DEFINITIONS_VERSION = '1.2.0';
  */
 export const FLOW_DEFINITION_SCHEMA_PATH = 'schema/flowdefinition.schema.json' as const;
 
+export const FLOW_DURABLE_DEFINITION_SCHEMA_PATH =
+  'schema/durable-definition.schema.json' as const;
+
+export {
+  DurableDefinitionFileError,
+  DurableDefinitionYamlError,
+  loadDurableFlowFile,
+  parseDurableFlowYaml,
+} from './durable';
+export type {
+  DurableDefinitionYamlIssue,
+} from './durable';
+
 export {
   FlowDefinitionFileError,
   FlowDefinitionYamlError,

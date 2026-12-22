@@ -141,13 +141,31 @@ describe('public documentation contract', () => {
     temporaryDirectories.push(directory);
     const packages = await packLocalPackages(join(directory, 'tarballs'));
     const dependencies = Object.fromEntries(packages.map(({ name, tarball }) => [name, `file:${tarball}`]));
+    const cloudflareManifest = JSON.parse(
+      await readFile(join(repositoryRoot, 'packages/cloudflare/package.json'), 'utf8'),
+    ) as { devDependencies?: Record<string, string> };
     await writeFile(join(directory, 'package.json'), JSON.stringify({
-      name: 'flowkit-documentation-consumer', private: true, type: 'module', dependencies, overrides: dependencies,
+      name: 'flowkit-documentation-consumer',
+      private: true,
+      type: 'module',
+      dependencies,
+      devDependencies: {
+        '@cloudflare/workers-types': cloudflareManifest.devDependencies?.['@cloudflare/workers-types'],
+      },
+      overrides: dependencies,
     }, null, 2));
     await run(['bun', 'install', '--offline', '--ignore-scripts'], directory);
     await Promise.all(quickstarts.map((source, index) => writeFile(join(directory, `quickstart-${index}.ts`), source)));
     await writeFile(join(directory, 'tsconfig.json'), JSON.stringify({
-      compilerOptions: { target: 'ES2022', module: 'ESNext', moduleResolution: 'bundler', strict: true, noEmit: true, skipLibCheck: true },
+      compilerOptions: {
+        target: 'ES2022',
+        module: 'ESNext',
+        moduleResolution: 'bundler',
+        strict: true,
+        noEmit: true,
+        skipLibCheck: true,
+        types: [],
+      },
       include: ['quickstart-*.ts'],
     }));
     await run(['bun', 'x', '--offline', 'tsc', '--project', 'tsconfig.json'], directory);

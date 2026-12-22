@@ -17,6 +17,8 @@
     "publish:shape": "bun run scripts/check-publishable-manifests.ts"
   },
   "devDependencies": {
-    "@changesets/cli": "3.0.3"
+    "@changesets/cli": "3.0.3",
+    "@teopeurt/flowkit-core": "workspace:^",
+    "@teopeurt/flowkit-definitions": "workspace:^"
   }
 }

@@ -47,3 +47,28 @@ Tests must not call external identity, business, or email services. Time-skippin
 represented by deterministic tests; Docker black-box testing is an operational gate and is not
 run automatically by the unit suite. Never upload cookies, credentials, SMTP bodies, or database
 dumps as CI artifacts — Playwright traces hold session cookies and are gitignored for that reason.
+
+## Durable execution operations
+
+Record `workflow_id`, `run_id`, definition ID and version, definition hash, handler registry version,
+last transition, revision, wait reason/deadline, attempt number, retry classification, and terminal
+outcome in structured operational logs. These fields support replay and incident correlation without
+requiring workflow payloads. Metrics should distinguish running, waiting, retrying, completed, failed,
+cancelled, and terminated runs, plus stale-lease rejections, duplicate operations, late events,
+contention, retry exhaustion, and uncertain external effects. Alert on age of the oldest waiting run,
+recovery backlog, and missing handler versions.
+
+Redact input, event, command, checkpoint, activity-result, authorization, cookie, token, SMTP, and
+database fields by default. Log byte counts, hashes, stable identifiers, and error classes rather than
+payload contents. Do not put secrets or full payloads into traces, CI artifacts, crash reports, or
+provider metadata. If an operator needs a payload for reconciliation, retrieve it through an audited,
+access-controlled path and record only the access event.
+
+Migrations are forward-only for live stores. Quiesce or isolate the target, take a verified backup,
+apply the forward migration, run the PostgreSQL or SQLite store contract against the migrated schema,
+and retain the old schema until active runs and the retention window have drained. Rollback restores
+the prior compatible application and schema from the verified backup; it does not destructively
+downgrade a live store or replace the pinned handler for an in-flight run. On restart, resume the
+pinned handler version or fail closed. Reconcile any effect that may have happened before a crash
+using the stable activity/idempotency key before retrying. Fencing a stale claim prevents a second
+logical completion but cannot undo an external effect.

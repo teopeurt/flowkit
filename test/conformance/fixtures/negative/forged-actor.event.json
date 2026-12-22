@@ -1,0 +1,8 @@
+{
+  "eventId": "evt-1",
+  "runId": "run-1",
+  "eventType": "approval.received",
+  "correlation": "run-1",
+  "actorId": "forged:admin",
+  "payload": { "approved": true }
+}

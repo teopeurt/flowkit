@@ -12,6 +12,7 @@ interface RuntimeExport {
 interface PackageManifest {
   name: string;
   version: string;
+  private?: boolean;
   files?: string[];
   exports: Record<string, RuntimeExport>;
   dependencies?: Record<string, string>;
@@ -265,15 +266,20 @@ export async function runPackCheck(repositoryRoot: string): Promise<void> {
     .filter((entry) => entry.isDirectory())
     .sort((left, right) => left.name.localeCompare(right.name))
     .map((entry) => join(packageRoot, entry.name));
+  const publishableDirectories: string[] = [];
+  for (const packageDirectory of packageDirectories) {
+    const manifest = await readManifest(join(packageDirectory, 'package.json'));
+    if (manifest.private !== true) publishableDirectories.push(packageDirectory);
+  }
   const temporaryRoot = await mkdtemp(join(tmpdir(), 'flowkit-pack-check-'));
 
   try {
     const packedPackages: PackedPackage[] = [];
-    for (const packageDirectory of packageDirectories) {
+    for (const packageDirectory of publishableDirectories) {
       packedPackages.push(await packPackage(packageDirectory, join(temporaryRoot, 'tarballs')));
     }
     await installAndImportPackages(packedPackages, join(temporaryRoot, 'consumer'));
-    console.log(`Checked ${packedPackages.length} packed packages in an isolated consumer`);
+    console.log(`Checked ${packedPackages.length} publishable packages in an isolated consumer; skipped ${packageDirectories.length - publishableDirectories.length} private package(s)`);
   } finally {
     await rm(temporaryRoot, { recursive: true, force: true });
   }
