@@ -1,4 +1,4 @@
-export const FLOWKIT_CONSUMER_VERSION = '1.2.0';
+export const FLOWKIT_CONSUMER_VERSION = '1.3.0';
 
 export { createFlowkitConsumer } from './consumer.js';
 export type {

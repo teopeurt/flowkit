@@ -12,7 +12,7 @@
     },
     "packages/auth": {
       "name": "@teopeurt/flowkit-auth",
-      "version": "1.2.0",
+      "version": "1.3.0",
       "dependencies": {
         "zod": "^3.25.42",
       },
@@ -34,7 +34,7 @@
     },
     "packages/cloudflare": {
       "name": "@teopeurt/flowkit-cloudflare",
-      "version": "1.2.0",
+      "version": "1.3.0",
       "dependencies": {
         "@teopeurt/flowkit-core": "^1.2.0",
       },
@@ -48,7 +48,7 @@
     },
     "packages/consumer": {
       "name": "@teopeurt/flowkit-consumer",
-      "version": "1.2.0",
+      "version": "1.3.0",
       "dependencies": {
         "@teopeurt/flowkit-core": "^1.2.0",
         "@teopeurt/flowkit-tasks": "^1.2.0",
@@ -61,7 +61,7 @@
     },
     "packages/core": {
       "name": "@teopeurt/flowkit-core",
-      "version": "1.2.0",
+      "version": "1.3.0",
       "dependencies": {
         "zod": "^3.25.42",
       },
@@ -72,7 +72,7 @@
     },
     "packages/definitions": {
       "name": "@teopeurt/flowkit-definitions",
-      "version": "1.2.0",
+      "version": "1.3.0",
       "bin": {
         "flowkit": "./dist/bin.js",
       },
@@ -94,7 +94,7 @@
     },
     "packages/notify": {
       "name": "@teopeurt/flowkit-notify",
-      "version": "1.2.0",
+      "version": "1.3.0",
       "dependencies": {
         "@noble/hashes": "^2.0.1",
         "zod": "^3.25.42",
@@ -106,7 +106,7 @@
     },
     "packages/tasks": {
       "name": "@teopeurt/flowkit-tasks",
-      "version": "1.2.0",
+      "version": "1.3.0",
       "dependencies": {
         "@noble/hashes": "^2.0.1",
         "@teopeurt/flowkit-core": "^1.2.0",
@@ -119,7 +119,7 @@
     },
     "packages/temporal": {
       "name": "@teopeurt/flowkit-temporal",
-      "version": "1.2.0",
+      "version": "1.3.0",
       "dependencies": {
         "@noble/hashes": "^2.0.1",
         "@temporalio/workflow": "1.16.2",

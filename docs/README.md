@@ -17,7 +17,9 @@ the [CLI quickstart](./cli-quickstart.md) for a walkthrough, the
 [definitions deep dive](./definitions-deep-dive.md) for engine internals, gates,
 and [testing and operations](./testing-and-operations.md)
 for the disposable stack. The [durable execution guide](./durable-execution.md) contains the
-phase-7 capability matrix, exact API examples, CI gates, migration/recovery rules, and limits.
+capability matrix, exact API examples, CI gates, migration/recovery rules, and limits. The
+[Native Rust durable runtime guide](./durable-execution-rust.md) covers the Rust crates, storage
+backends, worker loops and runnable examples.
 
 ## Durable execution status
 

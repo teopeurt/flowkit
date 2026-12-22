@@ -10,6 +10,7 @@ import {
   type DurableRetryPolicy,
 } from '@teopeurt/flowkit-core';
 
+export const FLOWKIT_CLOUDFLARE_VERSION = '1.3.0';
 export const CLOUDFLARE_ENGINE = 'cloudflare-workflows' as const;
 export const CLOUDFLARE_SUPPORTED_CAPABILITIES = [...PORTABLE_DURABLE_CAPABILITIES] as const;
 

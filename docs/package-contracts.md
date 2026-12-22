@@ -30,3 +30,7 @@ runtime entry point. Refer to the individual READMEs for usage. Every package em
 
 Packages are published on npmjs.org; installing them needs no token or registry configuration. Releases are mirrored to GitHub Packages, which requires a `read:packages` token and repository access.
 See [Durable execution](durable-execution.md) for the backend capability matrix and operational limits.
+
+Native durable execution crates (`crates/flowkit-core`, `flowkit-runtime`, `flowkit-sqlite`,
+`flowkit-postgres`) are workspace crates at version 1.3.0. They are not published to npm or
+crates.io; see [Native Rust durable runtime](durable-execution-rust.md) for usage.

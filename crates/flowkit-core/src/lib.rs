@@ -1,3 +1,9 @@
+//! Deterministic FlowKit kernel: flow definitions, transition evaluation,
+//! canonical JSON, snapshot hashing and shared conformance vectors.
+//!
+//! The durable execution runtime lives in `flowkit-runtime`; see
+//! `docs/durable-execution-rust.md` for a usage guide.
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};

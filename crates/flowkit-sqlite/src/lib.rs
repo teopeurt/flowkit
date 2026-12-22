@@ -1,3 +1,9 @@
+//! File-backed SQLite `ExecutionStore` adapter for `flowkit-runtime`.
+//!
+//! Open a database with [`SqliteStore::open`]; migrations, lease recovery,
+//! retention cleanup and transaction handling are self-contained. See
+//! `docs/durable-execution-rust.md` for usage.
+
 use flowkit_runtime::{
     CommitRequest, CommitResult, CompleteTaskRequest, DueWork, ExecutionStore, Lease, RunKey,
     RunSnapshot, RuntimeError, Status, Task,

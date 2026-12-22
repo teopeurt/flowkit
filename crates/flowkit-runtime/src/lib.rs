@@ -1,3 +1,10 @@
+//! Native durable execution runtime for `flowkit.durable/v1` definitions.
+//!
+//! Provides the deterministic durable interpreter, activity registry, leases,
+//! CAS commits, signals, waits, timers, history and recovery helpers, plus the
+//! `ExecutionStore` boundary implemented by the SQL adapters. See
+//! `docs/durable-execution-rust.md` for a walkthrough and examples.
+
 use flowkit_core::{
     build_initial_state, canonicalize_json, snapshot_hash, transition, Actor, EvaluationContext,
     FlowCommand, FlowDefinition,
@@ -7,6 +14,7 @@ use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 pub type JsonObject = Map<String, Value>;
 
@@ -860,6 +868,23 @@ impl ManualClock {
 impl Clock for ManualClock {
     fn now_ms(&self) -> u64 {
         *self.now.lock().unwrap()
+    }
+}
+
+/// Wall-clock implementation of [`Clock`] using Unix epoch milliseconds.
+#[derive(Clone, Copy, Default)]
+pub struct SystemClock;
+impl SystemClock {
+    pub fn new() -> Self {
+        Self
+    }
+}
+impl Clock for SystemClock {
+    fn now_ms(&self) -> u64 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|elapsed| u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX))
+            .unwrap_or(0)
     }
 }
 
@@ -2670,6 +2695,14 @@ mod tests {
         runtime.poll_and_execute("worker").unwrap();
         let run = runtime.query_in("test", "loop-wait").unwrap();
         assert_eq!(run.wait.unwrap().occurrence_id, "prepare:approval:1");
+    }
+
+    #[test]
+    fn system_clock_reads_wall_time_in_milliseconds() {
+        let clock = SystemClock::new();
+        let before = clock.now_ms();
+        assert!(before > 1_600_000_000_000);
+        assert!(clock.now_ms() >= before);
     }
 
     #[test]

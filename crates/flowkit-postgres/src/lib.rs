@@ -1,3 +1,9 @@
+//! PostgreSQL `ExecutionStore` adapter for `flowkit-runtime`.
+//!
+//! Connect with [`PostgresStore::connect`] using a dedicated schema name; the
+//! adapter creates the schema and tables if absent. See
+//! `docs/durable-execution-rust.md` for usage.
+
 use flowkit_runtime::{
     CommitRequest, CommitResult, CompleteTaskRequest, DueWork, ExecutionStore, Lease, RunKey,
     RunSnapshot, RuntimeError, Status, Task,

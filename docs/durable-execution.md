@@ -1,8 +1,10 @@
 # Durable execution
 
-Status: the native Rust stores and the local Cloudflare adapter are phase-7 integration artifacts.
-This document describes the public contract and the evidence currently available; it does not claim a
-hosted Cloudflare verification or a published Cloudflare package.
+Status: version 1.3.0 includes the native Rust crates (`crates/flowkit-*`, unpublished workspace
+crates) and the private, unreleased Cloudflare adapter package. This document describes the public
+contract and the evidence currently available; it does not claim a hosted Cloudflare verification or
+a published Cloudflare package. See [Native Rust durable runtime](./durable-execution-rust.md) for
+the Rust API guide and runnable examples.
 
 ## Capability matrix
 
@@ -94,6 +96,51 @@ export const ApprovalWorkflow = createCloudflareWorkflowEntrypoint(ApprovalWorkf
 The handler registry, definition hash, definition version, and run identity are pinned at start. An
 activity retry keeps its logical activity ID; an attempt number changes. External effects still need
 downstream idempotency or reconciliation because a crash can occur after an effect and before commit.
+
+### Native Rust runtime
+
+```rust
+use std::sync::Arc;
+
+use flowkit_runtime::{ActivityRegistry, DurableDefinition, Runtime, SystemClock};
+use flowkit_sqlite::SqliteStore;
+use serde_json::json;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let store = SqliteStore::open("flowkit.sqlite")?;
+    let mut registry = ActivityRegistry::new("handlers-v1");
+    registry.register("prepare.v1", |call| Ok(json!({ "prepared": call.input["request"] })));
+    registry.register("publish.v1", |call| Ok(json!({ "published": call.input["prepared"] })));
+
+    let runtime = Runtime::new(store, Arc::new(SystemClock::new()), registry);
+    let definition: DurableDefinition = serde_json::from_str(include_str!(
+        "test/conformance/fixtures/portable-approval.json"
+    ))?;
+
+    runtime.start(
+        definition,
+        "approval-run",
+        json!({ "request": "purchase-42" }),
+        "default",
+    )?;
+    runtime.poll_and_execute_in("default", "default", "worker-1")?;
+    runtime.signal(
+        "default",
+        "approval-run",
+        "event-1",
+        "prepare:approval",
+        "approval.received",
+        "approval-run",
+        json!({ "approved": true }),
+    )?;
+    // After the cooldown timer is due, tick the run and poll the publish task.
+    Ok(())
+}
+```
+
+See [Native Rust durable runtime](./durable-execution-rust.md) for the complete walkthrough,
+storage backends (SQLite, PostgreSQL, memory), worker loops, signals, timers, recovery and API
+reference.
 
 ## Testing and CI
 

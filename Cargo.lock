@@ -194,7 +194,7 @@ checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
 
 [[package]]
 name = "flowkit-core"
-version = "0.1.0"
+version = "1.3.0"
 dependencies = [
  "ryu",
  "serde",
@@ -204,7 +204,7 @@ dependencies = [
 
 [[package]]
 name = "flowkit-postgres"
-version = "0.1.0"
+version = "1.3.0"
 dependencies = [
  "flowkit-runtime",
  "postgres",
@@ -214,7 +214,7 @@ dependencies = [
 
 [[package]]
 name = "flowkit-runtime"
-version = "0.1.0"
+version = "1.3.0"
 dependencies = [
  "flowkit-core",
  "serde",
@@ -223,7 +223,7 @@ dependencies = [
 
 [[package]]
 name = "flowkit-sqlite"
-version = "0.1.0"
+version = "1.3.0"
 dependencies = [
  "flowkit-runtime",
  "rusqlite",
