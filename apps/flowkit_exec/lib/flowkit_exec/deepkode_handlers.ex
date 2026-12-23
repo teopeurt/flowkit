@@ -30,12 +30,35 @@ defmodule FlowkitExec.DeepkodeHandlers do
       RemoteActivity.call(socket, token, context, handler, input, timeout_ms)
     end
 
+    subject = context["subject"] || %{}
+
     handlers = %{
       "kernel.system_step" => fn input -> forward.("kernel.system_step", input) end,
       "kernel.ai_step" => fn input -> forward.("kernel.ai_step", input) end,
       "kernel.plan" => fn input -> forward.("kernel.plan", input) end,
-      "kernel.branch_task" => fn input -> forward.("kernel.branch_task", input) end,
+      # The branch worker adapter (E13): the durable branch engine dispatches
+      # each planned task with `%{external_activity_id: ..., input: task_input}`
+      # — the wrapper unwraps to the task-activity input the Deepkode activity
+      # contract expects (taskId/agent/entryEpoch/stepIndex plus the planned
+      # task input).
+      "kernel.branch_task" => fn %{input: input} -> forward.("kernel.branch_task", input) end,
       "kernel.synthesize" => fn input -> forward.("kernel.synthesize", input) end,
+      # The `engineering` orchestration registration (Spec §4): bounded agents
+      # and task/concurrency limits. Local mode serializes file-writing branch
+      # tasks at one in flight (Spec §8).
+      "kernel.orchestrator:engineering" => %{
+        "agents" => ["coder", "tester"],
+        "maxTasks" => 8,
+        "maxConcurrency" => if(subject["localMode"] == true, do: 1, else: 2),
+        "failFast" => false,
+        "maxOutputBytes" => 65_536,
+        "retry" => %{
+          "maxAttempts" => 5,
+          "backoffMs" => 2_000,
+          "multiplier" => 2.0,
+          "maxBackoffMs" => 10_000
+        }
+      },
       "kernel.rule:routeTriage" => rule("routeTriage", ["proceed", "reject"], forward),
       "kernel.rule:routeAssess" => rule("routeAssess", ["proceed", "revise", "block"], forward),
       "kernel.rule:allTasksCompleted" => rule("allTasksCompleted", ["complete", "fail"], forward)

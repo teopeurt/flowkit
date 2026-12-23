@@ -12,10 +12,17 @@ defmodule FlowkitExec.RemoteActivity do
 
   A response is either `{"ok":true,"output":{}}` (the `kernel.rule:*`
   responses carry `{"action":"..."}` or `{"action":null}` inside `output`) or
-  `{"ok":false,"error":"message"}`. Both directions are bounded by the 1 MiB
-  line cap and the caller's timeout; every opened socket is closed on every
-  path. The token is never logged.
+  `{"ok":false,"error":"...","retryable":true|false}`. Every failure path
+  returns a typed `%FlowkitExec.ActivityError{}`: the handler's own failure
+  keeps its declared retryability, a malformed response fails permanent, and a
+  transport failure (socket gone, connect refused, timeout) is always
+  retryable — the run stays durable and the retried activity resolves to the
+  same Deepkode operation key (Spec §5 crash/restart behavior). Both
+  directions are bounded by the 1 MiB line cap and the caller's timeout; every
+  opened socket is closed on every path. The token is never logged.
   """
+
+  alias FlowkitExec.ActivityError
 
   @max_line 1_048_576
   @connect_timeout_ms 5_000
@@ -24,8 +31,9 @@ defmodule FlowkitExec.RemoteActivity do
   @doc """
   Sends one activity request to the Deepkode callback server on `socket_path`
   and returns `{:ok, output}` (the output map, or `nil` when the response
-  carries none) or `{:error, message}`. `timeout_ms` bounds the wait for the
-  response line only, not the connection.
+  carries none) or `{:error, %FlowkitExec.ActivityError{}}` (the handler's
+  declared retryability is preserved; transport failures are retryable).
+  `timeout_ms` bounds the wait for the response line only, not the connection.
   """
   def call(socket_path, token, context, handler, input, timeout_ms \\ @default_timeout_ms)
 
@@ -45,7 +53,11 @@ defmodule FlowkitExec.RemoteActivity do
          {:ok, line} <- round_trip(sock, payload, timeout_ms) do
       decode_response(line)
     else
-      {:error, reason} -> {:error, "activity bridge error: #{inspect(reason)}"}
+      # A transport failure (socket gone, connect refused, timeout) is always
+      # retryable: the run stays durable and the retried activity resolves to
+      # the same Deepkode operation key (Spec §5 crash/restart behavior).
+      {:error, reason} ->
+        {:error, ActivityError.failed("activity bridge error: #{inspect(reason)}", true)}
     end
   end
 
@@ -85,9 +97,17 @@ defmodule FlowkitExec.RemoteActivity do
 
   defp decode_response(line) do
     case Jason.decode(String.trim_trailing(line, "\n")) do
-      {:ok, %{"ok" => true, "output" => output}} -> {:ok, output}
-      {:ok, %{"ok" => false, "error" => message}} when is_binary(message) -> {:error, message}
-      _ -> {:error, "invalid activity response from Deepkode"}
+      {:ok, %{"ok" => true, "output" => output}} ->
+        {:ok, output}
+
+      # The handler's own failure keeps its declared retryability (Deepkode
+      # marks provider/bridge outages retryable and invalid output permanent);
+      # a missing flag fails closed as permanent.
+      {:ok, %{"ok" => false, "error" => message} = response} when is_binary(message) ->
+        {:error, ActivityError.failed(message, response["retryable"] == true)}
+
+      _ ->
+        {:error, ActivityError.failed("invalid activity response from Deepkode")}
     end
   end
 end

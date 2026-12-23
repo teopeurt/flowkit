@@ -850,6 +850,13 @@ defmodule FlowkitExec.Recovery do
       entry_epoch: job.epoch,
       limit: job.limits.max_concurrency,
       fail_fast: job.limits.fail_fast,
+      # The registration may carry a branch retry policy (the Deepkode
+      # `engineering` registration retries a retryable attempt — a bridge or
+      # Deepkode process failure mid-activity — while keeping the same
+      # occurrence/effect identity so Deepkode's activity-state replay
+      # resolves the same operation key). Parity fixtures carry none and keep
+      # the one-attempt default.
+      retry: registration_retry(job.registration),
       input_builder: fn task_id, _position ->
         task = Map.fetch!(tasks, task_id)
 
@@ -857,12 +864,30 @@ defmodule FlowkitExec.Recovery do
           "taskId" => task_id,
           "agent" => task["agent"],
           "entryEpoch" => job.epoch,
-          "stepIndex" => job.index
+          "stepIndex" => job.index,
+          "input" => task["input"] || %{}
         }
       end,
       join_handler: nil
     ]
   end
+
+  defp registration_retry(registration) when is_map(registration) do
+    case registration["retry"] || registration[:retry] do
+      %{"maxAttempts" => attempts} = retry when is_integer(attempts) and attempts >= 1 ->
+        %{
+          "maxAttempts" => attempts,
+          "backoffMs" => retry["backoffMs"] || 0,
+          "multiplier" => retry["multiplier"] || 2.0,
+          "maxBackoffMs" => retry["maxBackoffMs"] || 0
+        }
+
+      _ ->
+        nil
+    end
+  end
+
+  defp registration_retry(_registration), do: nil
 
   # The join decision on a settled plan, then the interpreter continues on the
   # committed snapshot: the join feeding may synthesize (with a gate command)

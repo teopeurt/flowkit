@@ -9,7 +9,7 @@ defmodule FlowkitExec.RemoteActivityTest do
 
   use ExUnit.Case, async: false
 
-  alias FlowkitExec.{DeepkodeHandlers, RemoteActivity}
+  alias FlowkitExec.{ActivityError, DeepkodeHandlers, RemoteActivity}
 
   @token "test-activity-token"
   @timeout 1_000
@@ -48,18 +48,34 @@ defmodule FlowkitExec.RemoteActivityTest do
              )
   end
 
-  test "an error response maps to the bridge's error message", %{socket_path: socket_path} do
+  test "an error response keeps its declared retryability in the typed activity error", %{
+    socket_path: socket_path
+  } do
     start_fake_node!(socket_path, fn _request -> %{"ok" => false, "error" => "boom"} end)
+    retryable_path = unique_socket_path()
 
-    assert {:error, "boom"} =
+    start_fake_node!(retryable_path, fn _request ->
+      %{"ok" => false, "error" => "down", "retryable" => true}
+    end)
+
+    assert {:error, %ActivityError{type: :failed, message: "boom", retryable: false}} =
              RemoteActivity.call(socket_path, @token, %{}, "kernel.plan", %{}, @timeout)
+
+    assert {:error, %ActivityError{type: :failed, message: "down", retryable: true}} =
+             RemoteActivity.call(retryable_path, @token, %{}, "kernel.plan", %{}, @timeout)
   end
 
   test "a malformed response fails typed", %{socket_path: socket_path} do
     start_fake_node!(socket_path, fn _request -> %{"nope" => true} end)
 
-    assert {:error, "invalid activity response from Deepkode"} =
+    assert {:error, %ActivityError{message: "invalid activity response from Deepkode"}} =
              RemoteActivity.call(socket_path, @token, %{}, "kernel.ai_step", %{}, @timeout)
+  end
+
+  test "a transport failure is a retryable activity error", %{socket_path: socket_path} do
+    # Nothing listens on the socket: connect fails fast with enoent.
+    assert {:error, %ActivityError{type: :failed, retryable: true}} =
+             RemoteActivity.call(socket_path, @token, %{}, "kernel.plan", %{}, @timeout)
   end
 
   test "a socket timeout fails within the deadline", %{socket_path: socket_path} do
@@ -91,10 +107,65 @@ defmodule FlowkitExec.RemoteActivityTest do
                "kernel.plan",
                "kernel.branch_task",
                "kernel.synthesize",
+               "kernel.orchestrator:engineering",
                "kernel.rule:routeTriage",
                "kernel.rule:routeAssess",
                "kernel.rule:allTasksCompleted"
              ])
+
+    # The engineering registration (Spec §4): bounded agents and limits; local
+    # mode serializes file-writing branch tasks at one in flight.
+    registration = registry.handlers["kernel.orchestrator:engineering"]
+    assert registration["agents"] == ["coder", "tester"]
+    assert registration["maxTasks"] == 8
+    assert registration["maxConcurrency"] == 2
+    assert registration["failFast"] == false
+
+    local_registry =
+      DeepkodeHandlers.registry(
+        %{"namespace" => "deepkode", "runId" => "run-1", "subject" => %{"localMode" => true}},
+        socket_path,
+        @token,
+        @timeout
+      )
+
+    assert local_registry.handlers["kernel.orchestrator:engineering"]["maxConcurrency"] == 1
+  end
+
+  test "the branch_task handler forwards the unwrapped task-activity input", %{
+    socket_path: socket_path
+  } do
+    start_fake_node!(socket_path, fn request ->
+      assert request["handler"] == "kernel.branch_task"
+      assert request["input"]["taskId"] == "t1", "the %{input: input} envelope is unwrapped"
+
+      assert request["input"]["input"]["goal"] == "fix",
+             "the planned task input rides with the branch identity"
+
+      %{"ok" => true, "output" => %{"taskId" => "t1"}}
+    end)
+
+    registry =
+      DeepkodeHandlers.registry(
+        %{"namespace" => "deepkode", "runId" => "run-1", "subject" => %{}},
+        socket_path,
+        @token,
+        @timeout
+      )
+
+    handler = registry.handlers["kernel.branch_task"]
+
+    assert {:ok, %{"taskId" => "t1"}} =
+             handler.(%{
+               external_activity_id: "deepkode:run-1:t1",
+               input: %{
+                 "taskId" => "t1",
+                 "agent" => "coder",
+                 "entryEpoch" => 0,
+                 "stepIndex" => 1,
+                 "input" => %{"goal" => "fix"}
+               }
+             })
   end
 
   test "rule handlers return the mapped action for a fact-driven response", %{
