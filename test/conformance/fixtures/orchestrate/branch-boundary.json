@@ -1,0 +1,36 @@
+{
+  "format": "flowkit.executor.branch-boundary/v1",
+  "description": [
+    "E15 cross-engine branch protocol boundary, executed by",
+    "apps/flowkit_exec/test/interop_test.exs: a durable branch plan opened by",
+    "the Elixir engine on the shared wire-compatible store is refused with a",
+    "typed UnsupportedCapability diagnostic by a legacy v1 peer worker",
+    "(Rust reference runtime), and the run stays recoverable by the Elixir",
+    "engine (exactly one join, no duplicated effects, the parent run still",
+    "completes through the ordinary durable interpreter). Mixed fleets are",
+    "gated to legacy v1 for branch runs: a runtime configured for a legacy v1",
+    "peer fleet refuses to open branch plans. Cross-engine branch EXECUTION is",
+    "not proven by this fixture and is filed as a FlowKit upstream item."
+  ],
+  "branchPlan": {
+    "pinnedDefinition": "the durable approval definition shared by the interop proof (FlowkitExec.TestHarness.snapshot/3)",
+    "tasks": ["t1", "t2"],
+    "queue": "default",
+    "joinQueue": "joinq"
+  },
+  "mixedFleetGate": {
+    "kind": "unsupported_capability",
+    "feature": "branch-execution",
+    "path": "fleet.protocol",
+    "reasonMatches": "legacy v1"
+  },
+  "legacyPeer": {
+    "engine": "Rust reference runtime (flowkit-hardening crates/flowkit-{runtime,postgres}, harness phase branch-attempt)",
+    "posture": "PostgresStore::connect legacy-v1 persistence gate, Runtime::new legacy worker",
+    "surfaces": [
+      "claim-branch-task: poll_and_execute_in on the branch queue, the mixed-fleet worker path",
+      "recover-branches: recover_branches_in, the branch-execution surface"
+    ],
+    "expectation": "every surface refuses typed; the peer runs no branch handler and leaves no side effect the Elixir engine cannot recover"
+  }
+}

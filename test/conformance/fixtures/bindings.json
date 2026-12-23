@@ -1,0 +1,1184 @@
+{
+  "format": "flowkit.bindings-conformance/v1",
+  "templateVersion": 1,
+  "baselineDefinition": {
+    "format": "flowkit.durable/v1",
+    "workflowId": "approval",
+    "definitionId": "approval-v1",
+    "version": 1,
+    "initialStage": "prepare",
+    "stages": {
+      "prepare": {
+        "operations": [
+          {
+            "kind": "activity",
+            "id": "prepare",
+            "handler": "prepare.v1",
+            "input": {
+              "request": { "ref": "$.input.request" }
+            },
+            "retry": { "maxAttempts": 2, "backoffMs": 100, "maxBackoffMs": 1000 },
+            "timeoutMs": 5000
+          },
+          {
+            "kind": "waitForEvent",
+            "id": "approval",
+            "eventType": "approval.received",
+            "correlation": { "ref": "$.run.runId" },
+            "deadlineMs": 60000,
+            "onSuccess": "sleep",
+            "onExpiry": "expired"
+          }
+        ]
+      },
+      "sleep": {
+        "operations": [
+          {
+            "kind": "sleep",
+            "id": "cooldown",
+            "durationMs": 1000,
+            "next": "publish"
+          }
+        ]
+      },
+      "publish": {
+        "operations": [
+          {
+            "kind": "activity",
+            "id": "publish",
+            "handler": "publish.v1",
+            "input": {
+              "prepared": { "ref": "$.activities.prepare.result" }
+            },
+            "retry": { "maxAttempts": 1, "backoffMs": 0, "maxBackoffMs": 0 },
+            "timeoutMs": 5000
+          }
+        ],
+        "terminal": true
+      },
+      "expired": {
+        "terminal": true
+      }
+    },
+    "capabilities": [
+      "durable-activities",
+      "retries",
+      "events",
+      "waits",
+      "timers",
+      "status"
+    ]
+  },
+  "queueCases": [
+    {
+      "name": "omitted-queue-preserves-baseline-pin",
+      "capabilities": [
+        "durable-activities",
+        "retries",
+        "events",
+        "waits",
+        "timers",
+        "status"
+      ],
+      "expect": {
+        "ok": true,
+        "queue": null,
+        "hash": "sha256:5927d5656bcaf75b783a92c0d9dedac0d9aba005c4aa65b4dfd27d29fed34076"
+      }
+    },
+    {
+      "name": "explicit-default-queue-requires-task-queues",
+      "mutation": {
+        "stage": "publish",
+        "operation": "publish",
+        "field": "queue",
+        "value": "default"
+      },
+      "capabilities": [
+        "durable-activities",
+        "retries",
+        "events",
+        "waits",
+        "timers",
+        "status"
+      ],
+      "expect": {
+        "ok": false,
+        "code": "MISSING_CAPABILITY",
+        "capability": "task-queues"
+      }
+    },
+    {
+      "name": "explicit-default-queue-accepted-with-capability",
+      "mutation": {
+        "stage": "publish",
+        "operation": "publish",
+        "field": "queue",
+        "value": "default"
+      },
+      "capabilities": [
+        "durable-activities",
+        "retries",
+        "events",
+        "waits",
+        "timers",
+        "status",
+        "task-queues"
+      ],
+      "expect": {
+        "ok": true,
+        "queue": "default",
+        "hash": "sha256:f51f11827fa8479ae23b9db0462d8433bf92c197c193773cbace38e200e6a074"
+      }
+    },
+    {
+      "name": "custom-logical-queue-accepted-with-capability",
+      "mutation": {
+        "stage": "publish",
+        "operation": "publish",
+        "field": "queue",
+        "value": "gpu.render"
+      },
+      "capabilities": [
+        "durable-activities",
+        "retries",
+        "events",
+        "waits",
+        "timers",
+        "status",
+        "task-queues"
+      ],
+      "expect": {
+        "ok": true,
+        "queue": "gpu.render",
+        "hash": "sha256:53847f29603a845907933e2b33483aae2611f37fe3e61d0b91463306f9759dc5"
+      }
+    },
+    {
+      "name": "invalid-queue-stable-id-rejected",
+      "mutation": {
+        "stage": "publish",
+        "operation": "publish",
+        "field": "queue",
+        "value": "bad queue"
+      },
+      "capabilities": [
+        "durable-activities",
+        "retries",
+        "events",
+        "waits",
+        "timers",
+        "status",
+        "task-queues"
+      ],
+      "expect": {
+        "ok": false,
+        "code": "INVALID_DEFINITION"
+      }
+    },
+    {
+      "name": "queue-not-allowed-on-sleep-operation",
+      "mutation": {
+        "stage": "sleep",
+        "operation": "cooldown",
+        "field": "queue",
+        "value": "default"
+      },
+      "capabilities": [
+        "durable-activities",
+        "retries",
+        "events",
+        "waits",
+        "timers",
+        "status",
+        "task-queues"
+      ],
+      "expect": {
+        "ok": false,
+        "code": "INVALID_DEFINITION"
+      }
+    }
+  ],
+  "resolutionCases": [
+    {
+      "name": "event-longest-declared-dotted-prefix",
+      "ref": "$.events.approval.received.review.approver",
+      "context": {
+        "run": {
+          "workflowId": "approval",
+          "runId": "run-1",
+          "definitionId": "approval-v1",
+          "definitionVersion": 1,
+          "namespace": "tests"
+        },
+        "eventTypes": ["approval", "approval.received"],
+        "events": [
+          { "kind": "waitOpened", "occurrenceId": "wait-short", "eventType": "approval" },
+          {
+            "kind": "eventApplied",
+            "eventId": "evt-short",
+            "occurrenceId": "wait-short",
+            "eventType": "approval",
+            "payload": { "received": { "review": { "approver": "WRONG-SHORT" } } }
+          },
+          { "kind": "waitOpened", "occurrenceId": "wait-long", "eventType": "approval.received" },
+          {
+            "kind": "eventApplied",
+            "eventId": "evt-long",
+            "occurrenceId": "wait-long",
+            "eventType": "approval.received",
+            "payload": { "review": { "approver": "ada" } }
+          }
+        ]
+      },
+      "expect": {
+        "ok": true,
+        "value": "ada",
+        "eventId": "evt-long",
+        "occurrenceId": "wait-long",
+        "eventType": "approval.received"
+      }
+    },
+    {
+      "name": "event-shorter-declared-prefix-carries-dotted-payload-path",
+      "ref": "$.events.approval.received.approver",
+      "context": {
+        "run": {
+          "workflowId": "approval",
+          "runId": "run-1",
+          "definitionId": "approval-v1",
+          "definitionVersion": 1,
+          "namespace": "tests"
+        },
+        "eventTypes": ["approval"],
+        "events": [
+          { "kind": "waitOpened", "occurrenceId": "wait-1", "eventType": "approval" },
+          {
+            "kind": "eventApplied",
+            "eventId": "evt-1",
+            "occurrenceId": "wait-1",
+            "eventType": "approval",
+            "payload": { "received": { "approver": "grace" } }
+          }
+        ]
+      },
+      "expect": {
+        "ok": true,
+        "value": "grace",
+        "eventId": "evt-1",
+        "occurrenceId": "wait-1",
+        "eventType": "approval"
+      }
+    },
+    {
+      "name": "input-nested-own-path",
+      "ref": "$.input.details.approver",
+      "context": {
+        "input": { "details": { "approver": "ada" } },
+        "run": {
+          "workflowId": "approval",
+          "runId": "run-1",
+          "definitionId": "approval-v1",
+          "definitionVersion": 1,
+          "namespace": "tests"
+        }
+      },
+      "expect": { "ok": true, "value": "ada" }
+    },
+    {
+      "name": "input-inherited-property-is-missing",
+      "ref": "$.input.details.toString",
+      "context": {
+        "input": { "details": { "approver": "ada" } },
+        "run": {
+          "workflowId": "approval",
+          "runId": "run-1",
+          "definitionId": "approval-v1",
+          "definitionVersion": 1,
+          "namespace": "tests"
+        }
+      },
+      "expect": { "ok": false, "code": "MISSING_BINDING_VALUE" }
+    },
+    {
+      "name": "input-explicit-null-is-a-value",
+      "ref": "$.input.value",
+      "context": {
+        "input": { "value": null },
+        "run": {
+          "workflowId": "approval",
+          "runId": "run-1",
+          "definitionId": "approval-v1",
+          "definitionVersion": 1,
+          "namespace": "tests"
+        }
+      },
+      "expect": { "ok": true, "value": null }
+    },
+    {
+      "name": "input-absent-property-is-missing-not-null",
+      "ref": "$.input.value",
+      "context": {
+        "input": {},
+        "run": {
+          "workflowId": "approval",
+          "runId": "run-1",
+          "definitionId": "approval-v1",
+          "definitionVersion": 1,
+          "namespace": "tests"
+        }
+      },
+      "expect": { "ok": false, "code": "MISSING_BINDING_VALUE" }
+    },
+    {
+      "name": "input-missing-nested-path-fails-closed",
+      "ref": "$.input.details.approver",
+      "context": {
+        "input": { "details": {} },
+        "run": {
+          "workflowId": "approval",
+          "runId": "run-1",
+          "definitionId": "approval-v1",
+          "definitionVersion": 1,
+          "namespace": "tests"
+        }
+      },
+      "expect": { "ok": false, "code": "MISSING_BINDING_VALUE" }
+    },
+    {
+      "name": "run-attempt-count-is-zero-outside-activity-input",
+      "ref": "$.run.attemptCount",
+      "context": {
+        "run": {
+          "workflowId": "approval",
+          "runId": "run-1",
+          "definitionId": "approval-v1",
+          "definitionVersion": 1,
+          "namespace": "tests"
+        }
+      },
+      "expect": { "ok": true, "value": 0 }
+    },
+    {
+      "name": "event-explicit-null-payload-is-a-value",
+      "ref": "$.events.approval.received",
+      "context": {
+        "run": {
+          "workflowId": "approval",
+          "runId": "run-1",
+          "definitionId": "approval-v1",
+          "definitionVersion": 1,
+          "namespace": "tests"
+        },
+        "eventTypes": ["approval.received"],
+        "events": [
+          { "kind": "waitOpened", "occurrenceId": "wait-1", "eventType": "approval.received" },
+          {
+            "kind": "eventApplied",
+            "eventId": "evt-1",
+            "occurrenceId": "wait-1",
+            "eventType": "approval.received",
+            "payload": null
+          }
+        ]
+      },
+      "expect": {
+        "ok": true,
+        "value": null,
+        "eventId": "evt-1",
+        "occurrenceId": "wait-1",
+        "eventType": "approval.received"
+      }
+    },
+    {
+      "name": "event-absent-payload-is-missing-not-null",
+      "ref": "$.events.approval.received",
+      "context": {
+        "run": {
+          "workflowId": "approval",
+          "runId": "run-1",
+          "definitionId": "approval-v1",
+          "definitionVersion": 1,
+          "namespace": "tests"
+        },
+        "eventTypes": ["approval.received"],
+        "events": [
+          { "kind": "waitOpened", "occurrenceId": "wait-1", "eventType": "approval.received" },
+          {
+            "kind": "eventApplied",
+            "eventId": "evt-1",
+            "occurrenceId": "wait-1",
+            "eventType": "approval.received"
+          }
+        ]
+      },
+      "expect": { "ok": false, "code": "MISSING_BINDING_VALUE" }
+    },
+    {
+      "name": "event-invalidated-when-new-wait-opens",
+      "ref": "$.events.approval.received.approved",
+      "context": {
+        "run": {
+          "workflowId": "approval",
+          "runId": "run-1",
+          "definitionId": "approval-v1",
+          "definitionVersion": 1,
+          "namespace": "tests"
+        },
+        "eventTypes": ["approval.received"],
+        "events": [
+          { "kind": "waitOpened", "occurrenceId": "wait-1", "eventType": "approval.received" },
+          {
+            "kind": "eventApplied",
+            "eventId": "evt-1",
+            "occurrenceId": "wait-1",
+            "eventType": "approval.received",
+            "payload": { "approved": true }
+          },
+          { "kind": "waitOpened", "occurrenceId": "wait-2", "eventType": "approval.received" }
+        ]
+      },
+      "expect": { "ok": false, "code": "MISSING_BINDING_VALUE" }
+    },
+    {
+      "name": "event-expiry-leaves-value-unavailable-and-ignores-late-apply",
+      "ref": "$.events.approval.received.approved",
+      "context": {
+        "run": {
+          "workflowId": "approval",
+          "runId": "run-1",
+          "definitionId": "approval-v1",
+          "definitionVersion": 1,
+          "namespace": "tests"
+        },
+        "eventTypes": ["approval.received"],
+        "events": [
+          { "kind": "waitOpened", "occurrenceId": "wait-1", "eventType": "approval.received" },
+          { "kind": "waitExpired", "occurrenceId": "wait-1", "eventType": "approval.received" },
+          {
+            "kind": "eventApplied",
+            "eventId": "evt-late",
+            "occurrenceId": "wait-1",
+            "eventType": "approval.received",
+            "payload": { "approved": true }
+          }
+        ]
+      },
+      "expect": { "ok": false, "code": "MISSING_BINDING_VALUE" }
+    },
+    {
+      "name": "event-duplicate-and-rejected-deliveries-are-ignored",
+      "ref": "$.events.approval.received.version",
+      "context": {
+        "run": {
+          "workflowId": "approval",
+          "runId": "run-1",
+          "definitionId": "approval-v1",
+          "definitionVersion": 1,
+          "namespace": "tests"
+        },
+        "eventTypes": ["approval.received"],
+        "events": [
+          { "kind": "waitOpened", "occurrenceId": "wait-1", "eventType": "approval.received" },
+          {
+            "kind": "eventApplied",
+            "eventId": "evt-1",
+            "occurrenceId": "wait-1",
+            "eventType": "approval.received",
+            "payload": { "version": 1 }
+          },
+          {
+            "kind": "eventDuplicate",
+            "eventId": "evt-1",
+            "occurrenceId": "wait-1",
+            "eventType": "approval.received"
+          },
+          {
+            "kind": "eventRejected",
+            "eventId": "evt-rejected",
+            "occurrenceId": "wait-1",
+            "eventType": "approval.received"
+          }
+        ]
+      },
+      "expect": {
+        "ok": true,
+        "value": 1,
+        "eventId": "evt-1",
+        "occurrenceId": "wait-1",
+        "eventType": "approval.received"
+      }
+    },
+    {
+      "name": "event-buffered-delivery-is-not-selected",
+      "ref": "$.events.approval.received.approved",
+      "context": {
+        "run": {
+          "workflowId": "approval",
+          "runId": "run-1",
+          "definitionId": "approval-v1",
+          "definitionVersion": 1,
+          "namespace": "tests"
+        },
+        "eventTypes": ["approval.received"],
+        "events": [
+          {
+            "kind": "eventBuffered",
+            "eventId": "evt-buffered",
+            "occurrenceId": "wait-1",
+            "eventType": "approval.received"
+          },
+          { "kind": "waitOpened", "occurrenceId": "wait-1", "eventType": "approval.received" }
+        ]
+      },
+      "expect": { "ok": false, "code": "MISSING_BINDING_VALUE" }
+    },
+    {
+      "name": "event-rejected-only-delivery-is-not-selected",
+      "ref": "$.events.approval.received.approved",
+      "context": {
+        "run": {
+          "workflowId": "approval",
+          "runId": "run-1",
+          "definitionId": "approval-v1",
+          "definitionVersion": 1,
+          "namespace": "tests"
+        },
+        "eventTypes": ["approval.received"],
+        "events": [
+          { "kind": "waitOpened", "occurrenceId": "wait-1", "eventType": "approval.received" },
+          {
+            "kind": "eventRejected",
+            "eventId": "evt-rejected",
+            "occurrenceId": "wait-1",
+            "eventType": "approval.received"
+          }
+        ]
+      },
+      "expect": { "ok": false, "code": "MISSING_BINDING_VALUE" }
+    },
+    {
+      "name": "event-most-recent-applied-in-history-order-wins",
+      "ref": "$.events.approval.received.version",
+      "context": {
+        "run": {
+          "workflowId": "approval",
+          "runId": "run-1",
+          "definitionId": "approval-v1",
+          "definitionVersion": 1,
+          "namespace": "tests"
+        },
+        "eventTypes": ["approval.received"],
+        "events": [
+          { "kind": "waitOpened", "occurrenceId": "wait-1", "eventType": "approval.received" },
+          {
+            "kind": "eventApplied",
+            "eventId": "evt-1",
+            "occurrenceId": "wait-1",
+            "eventType": "approval.received",
+            "payload": { "version": "first" }
+          },
+          { "kind": "waitOpened", "occurrenceId": "wait-2", "eventType": "approval.received" },
+          {
+            "kind": "eventApplied",
+            "eventId": "evt-2",
+            "occurrenceId": "wait-2",
+            "eventType": "approval.received",
+            "payload": { "version": "second" }
+          }
+        ]
+      },
+      "expect": {
+        "ok": true,
+        "value": "second",
+        "eventId": "evt-2",
+        "occurrenceId": "wait-2",
+        "eventType": "approval.received"
+      }
+    },
+    {
+      "name": "event-settled-occurrence-keeps-value-after-later-expiry",
+      "ref": "$.events.approval.received.approved",
+      "context": {
+        "run": {
+          "workflowId": "approval",
+          "runId": "run-1",
+          "definitionId": "approval-v1",
+          "definitionVersion": 1,
+          "namespace": "tests"
+        },
+        "eventTypes": ["approval.received"],
+        "events": [
+          { "kind": "waitOpened", "occurrenceId": "wait-1", "eventType": "approval.received" },
+          {
+            "kind": "eventApplied",
+            "eventId": "evt-settled",
+            "occurrenceId": "wait-1",
+            "eventType": "approval.received",
+            "payload": { "approved": true }
+          },
+          { "kind": "waitExpired", "occurrenceId": "wait-1", "eventType": "approval.received" }
+        ]
+      },
+      "expect": {
+        "ok": true,
+        "value": true,
+        "eventId": "evt-settled",
+        "occurrenceId": "wait-1",
+        "eventType": "approval.received"
+      }
+    },
+    {
+      "name": "event-old-occurrence-expiry-keeps-newer-settled-wait",
+      "ref": "$.events.approval.received.approved",
+      "context": {
+        "run": {
+          "workflowId": "approval",
+          "runId": "run-1",
+          "definitionId": "approval-v1",
+          "definitionVersion": 1,
+          "namespace": "tests"
+        },
+        "eventTypes": ["approval.received"],
+        "events": [
+          { "kind": "waitOpened", "occurrenceId": "wait-1", "eventType": "approval.received" },
+          {
+            "kind": "eventApplied",
+            "eventId": "evt-1",
+            "occurrenceId": "wait-1",
+            "eventType": "approval.received",
+            "payload": { "approved": "old" }
+          },
+          { "kind": "waitOpened", "occurrenceId": "wait-2", "eventType": "approval.received" },
+          {
+            "kind": "eventApplied",
+            "eventId": "evt-2",
+            "occurrenceId": "wait-2",
+            "eventType": "approval.received",
+            "payload": { "approved": "new" }
+          },
+          { "kind": "waitExpired", "occurrenceId": "wait-1", "eventType": "approval.received" }
+        ]
+      },
+      "expect": {
+        "ok": true,
+        "value": "new",
+        "eventId": "evt-2",
+        "occurrenceId": "wait-2",
+        "eventType": "approval.received"
+      }
+    },
+    {
+      "name": "event-stale-apply-does-not-replace-settled-occurrence",
+      "ref": "$.events.approval.received.approved",
+      "context": {
+        "run": {
+          "workflowId": "approval",
+          "runId": "run-1",
+          "definitionId": "approval-v1",
+          "definitionVersion": 1,
+          "namespace": "tests"
+        },
+        "eventTypes": ["approval.received"],
+        "events": [
+          { "kind": "waitOpened", "occurrenceId": "wait-1", "eventType": "approval.received" },
+          { "kind": "waitOpened", "occurrenceId": "wait-2", "eventType": "approval.received" },
+          {
+            "kind": "eventApplied",
+            "eventId": "evt-2",
+            "occurrenceId": "wait-2",
+            "eventType": "approval.received",
+            "payload": { "approved": "settled" }
+          },
+          {
+            "kind": "eventApplied",
+            "eventId": "evt-stale",
+            "occurrenceId": "wait-1",
+            "eventType": "approval.received",
+            "payload": { "approved": "stale" }
+          }
+        ]
+      },
+      "expect": {
+        "ok": true,
+        "value": "settled",
+        "eventId": "evt-2",
+        "occurrenceId": "wait-2",
+        "eventType": "approval.received"
+      }
+    },
+    {
+      "name": "event-duplicate-applied-does-not-replace-settled-occurrence",
+      "ref": "$.events.approval.received.approved",
+      "context": {
+        "run": {
+          "workflowId": "approval",
+          "runId": "run-1",
+          "definitionId": "approval-v1",
+          "definitionVersion": 1,
+          "namespace": "tests"
+        },
+        "eventTypes": ["approval.received"],
+        "events": [
+          { "kind": "waitOpened", "occurrenceId": "wait-1", "eventType": "approval.received" },
+          {
+            "kind": "eventApplied",
+            "eventId": "evt-first",
+            "occurrenceId": "wait-1",
+            "eventType": "approval.received",
+            "payload": { "approved": "first" }
+          },
+          {
+            "kind": "eventApplied",
+            "eventId": "evt-duplicate",
+            "occurrenceId": "wait-1",
+            "eventType": "approval.received",
+            "payload": { "approved": "second" }
+          }
+        ]
+      },
+      "expect": {
+        "ok": true,
+        "value": "first",
+        "eventId": "evt-first",
+        "occurrenceId": "wait-1",
+        "eventType": "approval.received"
+      }
+    },
+    {
+      "name": "event-expired-wait-not-resurrected-after-newer-wait-opens",
+      "ref": "$.events.approval.received.approved",
+      "context": {
+        "run": {
+          "workflowId": "approval",
+          "runId": "run-1",
+          "definitionId": "approval-v1",
+          "definitionVersion": 1,
+          "namespace": "tests"
+        },
+        "eventTypes": ["approval.received"],
+        "events": [
+          { "kind": "waitOpened", "occurrenceId": "wait-1", "eventType": "approval.received" },
+          { "kind": "waitExpired", "occurrenceId": "wait-1", "eventType": "approval.received" },
+          { "kind": "waitOpened", "occurrenceId": "wait-2", "eventType": "approval.received" },
+          {
+            "kind": "eventApplied",
+            "eventId": "evt-expired",
+            "occurrenceId": "wait-1",
+            "eventType": "approval.received",
+            "payload": { "approved": true }
+          }
+        ]
+      },
+      "expect": { "ok": false, "code": "MISSING_BINDING_VALUE" }
+    },
+    {
+      "name": "event-applied-for-superseded-occurrence-is-ignored",
+      "ref": "$.events.approval.received.approved",
+      "context": {
+        "run": {
+          "workflowId": "approval",
+          "runId": "run-1",
+          "definitionId": "approval-v1",
+          "definitionVersion": 1,
+          "namespace": "tests"
+        },
+        "eventTypes": ["approval.received"],
+        "events": [
+          { "kind": "waitOpened", "occurrenceId": "wait-1", "eventType": "approval.received" },
+          { "kind": "waitOpened", "occurrenceId": "wait-2", "eventType": "approval.received" },
+          {
+            "kind": "eventApplied",
+            "eventId": "evt-stale",
+            "occurrenceId": "wait-1",
+            "eventType": "approval.received",
+            "payload": { "approved": true }
+          }
+        ]
+      },
+      "expect": { "ok": false, "code": "MISSING_BINDING_VALUE" }
+    },
+    {
+      "name": "activity-result-explicit-null-is-a-value",
+      "ref": "$.activities.prepare.result",
+      "context": {
+        "run": {
+          "workflowId": "approval",
+          "runId": "run-1",
+          "definitionId": "approval-v1",
+          "definitionVersion": 1,
+          "namespace": "tests"
+        },
+        "activityResults": { "prepare": null }
+      },
+      "expect": { "ok": true, "value": null }
+    },
+    {
+      "name": "activity-result-missing-fails-closed",
+      "ref": "$.activities.prepare.result",
+      "context": {
+        "run": {
+          "workflowId": "approval",
+          "runId": "run-1",
+          "definitionId": "approval-v1",
+          "definitionVersion": 1,
+          "namespace": "tests"
+        },
+        "activityResults": {}
+      },
+      "expect": { "ok": false, "code": "MISSING_BINDING_VALUE" }
+    }
+  ],
+  "templateCases": [
+    {
+      "name": "authored-attempt-slots-are-one-based-at-dispatch",
+      "input": {
+        "request": { "ref": "$.input.request" },
+        "attempt": { "ref": "$.run.attemptCount" },
+        "nested": [{ "ref": "$.run.attemptCount" }, { "constant": true }]
+      },
+      "context": {
+        "input": { "request": "deploy" },
+        "run": {
+          "workflowId": "approval",
+          "runId": "run-1",
+          "definitionId": "approval-v1",
+          "definitionVersion": 1,
+          "namespace": "tests"
+        }
+      },
+      "materializations": [
+        {
+          "attemptCount": 1,
+          "expect": {
+            "ok": true,
+            "input": {
+              "request": "deploy",
+              "attempt": 1,
+              "nested": [1, { "constant": true }]
+            }
+          }
+        },
+        {
+          "attemptCount": 2,
+          "expect": {
+            "ok": true,
+            "input": {
+              "request": "deploy",
+              "attempt": 2,
+              "nested": [2, { "constant": true }]
+            }
+          }
+        },
+        {
+          "attemptCount": 0,
+          "expect": { "ok": false, "code": "INVALID_ATTEMPT_COUNT" }
+        }
+      ]
+    },
+    {
+      "name": "frozen-ref-shaped-event-payload-is-never-reparsed",
+      "input": {
+        "payload": { "ref": "$.events.approval.received" },
+        "attempt": { "ref": "$.run.attemptCount" }
+      },
+      "context": {
+        "run": {
+          "workflowId": "approval",
+          "runId": "run-1",
+          "definitionId": "approval-v1",
+          "definitionVersion": 1,
+          "namespace": "tests"
+        },
+        "eventTypes": ["approval.received"],
+        "events": [
+          { "kind": "waitOpened", "occurrenceId": "wait-1", "eventType": "approval.received" },
+          {
+            "kind": "eventApplied",
+            "eventId": "evt-1",
+            "occurrenceId": "wait-1",
+            "eventType": "approval.received",
+            "payload": {
+              "ref": "$.run.attemptCount",
+              "nested": { "ref": "$.input.request" }
+            }
+          }
+        ]
+      },
+      "materializations": [
+        {
+          "attemptCount": 3,
+          "expect": {
+            "ok": true,
+            "input": {
+              "payload": {
+                "ref": "$.run.attemptCount",
+                "nested": { "ref": "$.input.request" }
+              },
+              "attempt": 3
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "frozen-ref-shaped-activity-result-is-never-reparsed",
+      "input": {
+        "prepared": { "ref": "$.activities.prepare.result" },
+        "attempt": { "ref": "$.run.attemptCount" }
+      },
+      "context": {
+        "run": {
+          "workflowId": "approval",
+          "runId": "run-1",
+          "definitionId": "approval-v1",
+          "definitionVersion": 1,
+          "namespace": "tests"
+        },
+        "activityResults": {
+          "prepare": { "ref": "$.run.attemptCount", "ok": true }
+        }
+      },
+      "materializations": [
+        {
+          "attemptCount": 2,
+          "expect": {
+            "ok": true,
+            "input": {
+              "prepared": { "ref": "$.run.attemptCount", "ok": true },
+              "attempt": 2
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "legacy-materialized-input-stays-literal",
+      "legacyInput": {
+        "request": { "ref": "$.input.request" },
+        "attempt": { "ref": "$.run.attemptCount" },
+        "nested": { "ref": "$.events.approval.received" }
+      },
+      "materializations": [
+        {
+          "attemptCount": 4,
+          "expect": {
+            "ok": true,
+            "input": {
+              "request": { "ref": "$.input.request" },
+              "attempt": { "ref": "$.run.attemptCount" },
+              "nested": { "ref": "$.events.approval.received" }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "compile-missing-binding-fails-closed",
+      "input": {
+        "missing": { "ref": "$.input.absent" }
+      },
+      "context": {
+        "input": {},
+        "run": {
+          "workflowId": "approval",
+          "runId": "run-1",
+          "definitionId": "approval-v1",
+          "definitionVersion": 1,
+          "namespace": "tests"
+        }
+      },
+      "expectCompile": { "ok": false, "code": "MISSING_BINDING_VALUE" }
+    },
+    {
+      "name": "compile-explicit-null-is-frozen-not-missing",
+      "input": {
+        "value": { "ref": "$.input.value" },
+        "attempt": { "ref": "$.run.attemptCount" }
+      },
+      "context": {
+        "input": { "value": null },
+        "run": {
+          "workflowId": "approval",
+          "runId": "run-1",
+          "definitionId": "approval-v1",
+          "definitionVersion": 1,
+          "namespace": "tests"
+        }
+      },
+      "materializations": [
+        {
+          "attemptCount": 1,
+          "expect": {
+            "ok": true,
+            "input": { "value": null, "attempt": 1 }
+          }
+        }
+      ]
+    }
+  ],
+  "persistedTemplateCases": [
+    {
+      "name": "valid-persisted-literal-null",
+      "template": { "version": 1, "root": { "kind": "literal", "value": null } },
+      "attemptCount": 2,
+      "expect": { "ok": true, "input": null }
+    },
+    {
+      "name": "valid-persisted-literal-ref-shaped-and-own-keys",
+      "template": {
+        "version": 1,
+        "root": {
+          "kind": "object",
+          "entries": [
+            { "key": "nullValue", "node": { "kind": "literal", "value": null } },
+            {
+              "key": "payload",
+              "node": { "kind": "literal", "value": { "ref": "$.run.attemptCount" } }
+            },
+            {
+              "key": "__proto__",
+              "node": { "kind": "literal", "value": { "ref": "$.input.request" } }
+            },
+            { "key": "constructor", "node": { "kind": "literal", "value": "own" } },
+            { "key": "attempt", "node": { "kind": "attemptCount" } }
+          ]
+        }
+      },
+      "attemptCount": 2,
+      "expect": {
+        "ok": true,
+        "input": {
+          "nullValue": null,
+          "payload": { "ref": "$.run.attemptCount" },
+          "__proto__": { "ref": "$.input.request" },
+          "constructor": "own",
+          "attempt": 2
+        }
+      }
+    },
+    {
+      "name": "malformed-template-null",
+      "template": null,
+      "attemptCount": 1,
+      "expect": { "ok": false, "code": "INVALID_INPUT_TEMPLATE" }
+    },
+    {
+      "name": "malformed-template-missing-root",
+      "template": { "version": 1 },
+      "attemptCount": 1,
+      "expect": { "ok": false, "code": "INVALID_INPUT_TEMPLATE" }
+    },
+    {
+      "name": "malformed-template-null-root",
+      "template": { "version": 1, "root": null },
+      "attemptCount": 1,
+      "expect": { "ok": false, "code": "INVALID_INPUT_TEMPLATE" }
+    },
+    {
+      "name": "malformed-template-primitive-root",
+      "template": { "version": 1, "root": "not-a-node" },
+      "attemptCount": 1,
+      "expect": { "ok": false, "code": "INVALID_INPUT_TEMPLATE" }
+    },
+    {
+      "name": "malformed-template-missing-kind",
+      "template": { "version": 1, "root": { "value": 1 } },
+      "attemptCount": 1,
+      "expect": { "ok": false, "code": "INVALID_INPUT_TEMPLATE" }
+    },
+    {
+      "name": "malformed-template-unknown-kind",
+      "template": { "version": 1, "root": { "kind": "mystery" } },
+      "attemptCount": 1,
+      "expect": { "ok": false, "code": "INVALID_INPUT_TEMPLATE" }
+    },
+    {
+      "name": "malformed-template-object-missing-entries",
+      "template": { "version": 1, "root": { "kind": "object" } },
+      "attemptCount": 1,
+      "expect": { "ok": false, "code": "INVALID_INPUT_TEMPLATE" }
+    },
+    {
+      "name": "malformed-template-object-null-entries",
+      "template": { "version": 1, "root": { "kind": "object", "entries": null } },
+      "attemptCount": 1,
+      "expect": { "ok": false, "code": "INVALID_INPUT_TEMPLATE" }
+    },
+    {
+      "name": "malformed-template-object-null-entry",
+      "template": { "version": 1, "root": { "kind": "object", "entries": [null] } },
+      "attemptCount": 1,
+      "expect": { "ok": false, "code": "INVALID_INPUT_TEMPLATE" }
+    },
+    {
+      "name": "malformed-template-object-entry-missing-node",
+      "template": {
+        "version": 1,
+        "root": { "kind": "object", "entries": [{ "key": "a" }] }
+      },
+      "attemptCount": 1,
+      "expect": { "ok": false, "code": "INVALID_INPUT_TEMPLATE" }
+    },
+    {
+      "name": "malformed-template-object-entry-missing-key",
+      "template": {
+        "version": 1,
+        "root": {
+          "kind": "object",
+          "entries": [{ "node": { "kind": "literal", "value": 1 } }]
+        }
+      },
+      "attemptCount": 1,
+      "expect": { "ok": false, "code": "INVALID_INPUT_TEMPLATE" }
+    },
+    {
+      "name": "malformed-template-object-entry-null-node",
+      "template": {
+        "version": 1,
+        "root": { "kind": "object", "entries": [{ "key": "a", "node": null }] }
+      },
+      "attemptCount": 1,
+      "expect": { "ok": false, "code": "INVALID_INPUT_TEMPLATE" }
+    },
+    {
+      "name": "malformed-template-object-duplicate-keys",
+      "template": {
+        "version": 1,
+        "root": {
+          "kind": "object",
+          "entries": [
+            { "key": "a", "node": { "kind": "literal", "value": 1 } },
+            { "key": "a", "node": { "kind": "literal", "value": 2 } }
+          ]
+        }
+      },
+      "attemptCount": 1,
+      "expect": { "ok": false, "code": "INVALID_INPUT_TEMPLATE" }
+    },
+    {
+      "name": "malformed-template-array-missing-items",
+      "template": { "version": 1, "root": { "kind": "array" } },
+      "attemptCount": 1,
+      "expect": { "ok": false, "code": "INVALID_INPUT_TEMPLATE" }
+    },
+    {
+      "name": "malformed-template-array-null-items",
+      "template": { "version": 1, "root": { "kind": "array", "items": null } },
+      "attemptCount": 1,
+      "expect": { "ok": false, "code": "INVALID_INPUT_TEMPLATE" }
+    },
+    {
+      "name": "malformed-template-array-null-item",
+      "template": { "version": 1, "root": { "kind": "array", "items": [null] } },
+      "attemptCount": 1,
+      "expect": { "ok": false, "code": "INVALID_INPUT_TEMPLATE" }
+    },
+    {
+      "name": "malformed-template-literal-missing-value",
+      "template": { "version": 1, "root": { "kind": "literal" } },
+      "attemptCount": 1,
+      "expect": { "ok": false, "code": "INVALID_INPUT_TEMPLATE" }
+    }
+  ]
+}

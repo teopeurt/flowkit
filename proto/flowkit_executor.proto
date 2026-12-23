@@ -1,0 +1,134 @@
+// FlowkitExecutor service contract (E18): start, signal, poll/tick, cancel,
+// status and event streaming for durable runs, served over gRPC on a Unix
+// domain socket for co-located Node/BEAM integrations.
+//
+// The service layer adds no execution semantics: every RPC is a thin,
+// bounded call into the existing FlowkitExec Runtime/Engine/Cancellation
+// APIs. JSON fields carry the canonical run snapshot so consumers can read
+// pin, stage, wait, timer, history and terminal output without new wire
+// types per field.
+syntax = "proto3";
+
+package flowkit_executor;
+
+service Executor {
+  // Pins a definition and starts a durable run, then pumps its first
+  // operation (Runtime.start).
+  rpc StartRun(StartRunRequest) returns (StartRunResponse);
+
+  // Delivers an event to a run (Engine.signal).
+  rpc Signal(SignalRequest) returns (SignalResponse);
+
+  // Runs one poll's claim/attempt/finish phases (Runtime.poll_and_execute_in).
+  rpc Poll(PollRequest) returns (PollResponse);
+
+  // Fires due waits/timers parked on a run (Engine.tick).
+  rpc Tick(TickRequest) returns (TickResponse);
+
+  // Durably cancels a run (Cancellation.cancel).
+  rpc Cancel(CancelRequest) returns (CancelResponse);
+
+  // Re-reads the run snapshot and interpreter projection from the store.
+  rpc Status(StatusRequest) returns (StatusResponse);
+
+  // Server-streams the run's history entries and revision snapshots, ending
+  // with a terminal event once the run reaches a terminal status.
+  rpc StreamEvents(StreamEventsRequest) returns (stream RunEvent);
+}
+
+message StartRunRequest {
+  string namespace = 1;
+  string run_id = 2;
+  // The full FlowDefinition document as JSON.
+  string definition_json = 3;
+  // The run input as JSON.
+  string input_json = 4;
+}
+
+message StartRunResponse {
+  // The pinned run snapshot as JSON after the initial pump.
+  string run_json = 1;
+}
+
+message SignalRequest {
+  string namespace = 1;
+  string run_id = 2;
+  string event_id = 3;
+  string occurrence_id = 4;
+  string event_type = 5;
+  string correlation = 6;
+  // The event payload as JSON.
+  string payload_json = 7;
+}
+
+message SignalResponse {
+  string run_json = 1;
+}
+
+message PollRequest {
+  string namespace = 1;
+  // The logical queue to poll; "default" when unset.
+  string queue = 2;
+  // The poller identity recorded in the store.
+  string worker = 3;
+}
+
+message PollResponse {
+  // The run the poll advanced, or empty when nothing was claimed.
+  string run_json = 1;
+}
+
+message TickRequest {
+  string namespace = 1;
+  string run_id = 2;
+}
+
+message TickResponse {
+  string run_json = 1;
+}
+
+message CancelRequest {
+  string namespace = 1;
+  string run_id = 2;
+}
+
+message CancelResponse {
+  string run_json = 1;
+}
+
+message StatusRequest {
+  string namespace = 1;
+  string run_id = 2;
+}
+
+message StatusResponse {
+  // The run snapshot as JSON, re-read from the store.
+  string run_json = 1;
+  // The persisted interpreter projection ("kernelState") as JSON.
+  string kernel_state_json = 2;
+}
+
+message StreamEventsRequest {
+  string namespace = 1;
+  string run_id = 2;
+  // Resume cursor: since_sequence is the count of history entries already
+  // seen, so entries with sequence >= since_sequence are emitted (the
+  // boundary entry is re-emitted on resume); 0 streams from the beginning.
+  uint64 since_sequence = 3;
+  // Upper bound of events for this stream; the stream ends when reached.
+  uint64 max_events = 4;
+  // Upper bound of wall time for this stream in milliseconds.
+  uint64 timeout_ms = 5;
+}
+
+message RunEvent {
+  // "history" (one history entry), "revision" (run snapshot changed) or
+  // "terminal" (the run reached a terminal status; the last event).
+  string kind = 1;
+  // The emitted history entry's sequence (0 for revision/terminal events).
+  uint64 sequence = 2;
+  // The history entry as JSON (history events only).
+  string history_json = 3;
+  // The current run snapshot as JSON (revision and terminal events).
+  string run_json = 4;
+}
