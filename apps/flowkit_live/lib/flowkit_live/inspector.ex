@@ -142,6 +142,28 @@ defmodule FlowkitLive.Inspector do
   .inspector .trace-table td:first-child {
     width: 4rem;
   }
+  .inspector .diagnostics-table {
+    display: table;
+    width: 100%;
+    max-width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+    margin-top: 0.5rem;
+  }
+  .inspector .diagnostics-table th,
+  .inspector .diagnostics-table td {
+    text-align: left;
+    vertical-align: top;
+    min-width: 0;
+    padding: 0.4rem 0.5rem;
+    border-top: 1px solid var(--border);
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+  .inspector .diagnostics-table th {
+    color: var(--muted);
+    font-weight: 650;
+  }
   @media (max-width: 640px) {
     .inspector .filters .filter {
       flex: 0 1 auto;
@@ -252,7 +274,16 @@ defmodule FlowkitLive.Inspector do
         role="status"
         class="notice"
       >
-        Run view is not available. Choose a statechart, workflow, or trace view.
+        Run view is not available. Choose a statechart, workflow, trace, or diagnostics view.
+      </p>
+
+      <p
+        :if={@page == :index and @diagnostics_error != nil}
+        id="diagnostics-unavailable"
+        role="alert"
+        class="notice"
+      >
+        {diagnostics_error_message(@diagnostics_error)}
       </p>
 
       <p
@@ -321,6 +352,10 @@ defmodule FlowkitLive.Inspector do
           &middot;
           <a class="link" href={overlay_href(@base_path, @row.id, "trace")}>
             Trace view
+          </a>
+          &middot;
+          <a class="link" href={overlay_href(@base_path, @row.id, "diagnostics")}>
+            Diagnostics view
           </a>
         </p>
       </section>
@@ -766,6 +801,260 @@ defmodule FlowkitLive.Inspector do
           </table>
         </section>
       </section>
+
+      <section
+        :if={@diagnostics_detail}
+        id="run-diagnostics"
+        class="panel"
+        aria-labelledby="diagnostics-heading"
+      >
+        <div class="panel__header">
+          <h2 id="diagnostics-heading">Run diagnostics</h2>
+          <a class="link" href={run_href(@base_path, @diagnostics_detail.run_id)}>Back to run</a>
+        </div>
+        <p id="diagnostics-lease-note" class="panel__meta">
+          Lease expiry is recorded metadata only; worker health is not observed. Lease tokens, owners, inputs and payloads are never shown.
+        </p>
+        <dl class="facts">
+          <div class="facts__row">
+            <dt>Run</dt>
+            <dd id="diagnostics-run-id">{@diagnostics_detail.run_id}</dd>
+          </div>
+          <div class="facts__row">
+            <dt>Definition</dt>
+            <dd id="diagnostics-definition-id">{@diagnostics_detail.pin.definition_id}</dd>
+          </div>
+          <div class="facts__row">
+            <dt>Workflow</dt>
+            <dd id="diagnostics-workflow-id">{@diagnostics_detail.pin.workflow_id}</dd>
+          </div>
+          <div class="facts__row">
+            <dt>Version</dt>
+            <dd id="diagnostics-version">{@diagnostics_detail.pin.version}</dd>
+          </div>
+          <div class="facts__row">
+            <dt>Definition hash</dt>
+            <dd id="diagnostics-definition-hash">{@diagnostics_detail.pin.definition_hash}</dd>
+          </div>
+          <div class="facts__row">
+            <dt>Stage</dt>
+            <dd id="diagnostics-stage">{@diagnostics_detail.stage || "—"}</dd>
+          </div>
+          <div class="facts__row">
+            <dt>Entry epoch</dt>
+            <dd id="diagnostics-entry-epoch">{format_epoch(@diagnostics_detail.entry_epoch)}</dd>
+          </div>
+        </dl>
+
+        <section id="diagnostics-tasks" aria-labelledby="diagnostics-tasks-heading">
+          <h3 id="diagnostics-tasks-heading">Tasks</h3>
+          <p
+            :if={@diagnostics_detail.diagnostics.tasks_truncated?}
+            id="diagnostics-tasks-truncated"
+            role="status"
+            class="notice"
+          >
+            Tasks were truncated to the first 200 entries.
+          </p>
+          <p
+            :if={@diagnostics_detail.diagnostics.tasks == []}
+            id="diagnostics-tasks-empty"
+            role="status"
+            class="empty"
+          >
+            No tasks recorded.
+          </p>
+          <table
+            :if={@diagnostics_detail.diagnostics.tasks != []}
+            id="diagnostics-tasks-table"
+            class="diagnostics-table"
+          >
+            <thead>
+              <tr>
+                <th scope="col">Occurrence</th>
+                <th scope="col">Attempt</th>
+                <th scope="col">Queue</th>
+                <th scope="col">Handler</th>
+                <th scope="col">Available at (UTC)</th>
+                <th scope="col">Lease expires (UTC)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                :for={{task, index} <- Enum.with_index(@diagnostics_detail.diagnostics.tasks)}
+                id={"diagnostics-task-#{index}"}
+              >
+                <td>{task.occurrence_id}</td>
+                <td>{task.attempt}</td>
+                <td>{task.queue}</td>
+                <td>{task.handler}</td>
+                <td>{format_trace_time(task.available_at)}</td>
+                <td>{format_lease_expires(task.lease_expires_at)}</td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section id="diagnostics-plans" aria-labelledby="diagnostics-plans-heading">
+          <h3 id="diagnostics-plans-heading">Branch plans</h3>
+          <p
+            :if={@diagnostics_detail.diagnostics.plans_truncated?}
+            id="diagnostics-plans-truncated"
+            role="status"
+            class="notice"
+          >
+            Branch plans were truncated to the first 200 entries.
+          </p>
+          <p
+            :if={@diagnostics_detail.diagnostics.plans == []}
+            id="diagnostics-plans-empty"
+            role="status"
+            class="empty"
+          >
+            No branch plans recorded.
+          </p>
+          <table
+            :if={@diagnostics_detail.diagnostics.plans != []}
+            id="diagnostics-plans-table"
+            class="diagnostics-table"
+          >
+            <thead>
+              <tr>
+                <th scope="col">Entry epoch</th>
+                <th scope="col">Step</th>
+                <th scope="col">Phase</th>
+                <th scope="col">Join key</th>
+                <th scope="col">Revision</th>
+                <th scope="col">Created at (UTC)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                :for={{plan, index} <- Enum.with_index(@diagnostics_detail.diagnostics.plans)}
+                id={"diagnostics-plan-#{index}"}
+              >
+                <td>{plan.entry_epoch}</td>
+                <td>{plan.step}</td>
+                <td>{plan.phase}</td>
+                <td>{plan.join_key}</td>
+                <td>{plan.revision}</td>
+                <td>{format_trace_time(plan.created_at)}</td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section id="diagnostics-branches" aria-labelledby="diagnostics-branches-heading">
+          <h3 id="diagnostics-branches-heading">Branches</h3>
+          <p
+            :if={@diagnostics_detail.diagnostics.branches_truncated?}
+            id="diagnostics-branches-truncated"
+            role="status"
+            class="notice"
+          >
+            Branches were truncated to the first 200 entries.
+          </p>
+          <p
+            :if={@diagnostics_detail.diagnostics.branches == []}
+            id="diagnostics-branches-empty"
+            role="status"
+            class="empty"
+          >
+            No branches recorded.
+          </p>
+          <table
+            :if={@diagnostics_detail.diagnostics.branches != []}
+            id="diagnostics-branches-table"
+            class="diagnostics-table"
+          >
+            <thead>
+              <tr>
+                <th scope="col">Entry epoch</th>
+                <th scope="col">Step</th>
+                <th scope="col">Phase</th>
+                <th scope="col">Revision</th>
+                <th scope="col">Branch id</th>
+                <th scope="col">Task id</th>
+                <th scope="col">Position</th>
+                <th scope="col">Queue</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                :for={{branch, index} <- Enum.with_index(@diagnostics_detail.diagnostics.branches)}
+                id={"diagnostics-branch-#{index}"}
+              >
+                <td>{branch.entry_epoch}</td>
+                <td>{branch.step}</td>
+                <td>{branch.phase}</td>
+                <td>{branch.revision}</td>
+                <td>{branch.branch_id}</td>
+                <td>{branch.task_id}</td>
+                <td>{branch.position}</td>
+                <td>{branch.queue || "—"}</td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section id="diagnostics-joins" aria-labelledby="diagnostics-joins-heading">
+          <h3 id="diagnostics-joins-heading">Joins</h3>
+          <p
+            :if={@diagnostics_detail.diagnostics.joins_truncated?}
+            id="diagnostics-joins-truncated"
+            role="status"
+            class="notice"
+          >
+            Joins were truncated to the first 200 entries.
+          </p>
+          <p
+            :if={@diagnostics_detail.diagnostics.joins == []}
+            id="diagnostics-joins-empty"
+            role="status"
+            class="empty"
+          >
+            No joins recorded.
+          </p>
+          <table
+            :if={@diagnostics_detail.diagnostics.joins != []}
+            id="diagnostics-joins-table"
+            class="diagnostics-table"
+          >
+            <thead>
+              <tr>
+                <th scope="col">Entry epoch</th>
+                <th scope="col">Step</th>
+                <th scope="col">Phase</th>
+                <th scope="col">Join key</th>
+                <th scope="col">Plan revision</th>
+                <th scope="col">Revision</th>
+                <th scope="col">Created at (UTC)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                :for={{join, index} <- Enum.with_index(@diagnostics_detail.diagnostics.joins)}
+                id={"diagnostics-join-#{index}"}
+              >
+                <td>{join.entry_epoch}</td>
+                <td>{join.step}</td>
+                <td>{join.phase}</td>
+                <td>{join.join_key}</td>
+                <td>{join.plan_revision}</td>
+                <td>{join.revision}</td>
+                <td>{format_trace_time(join.created_at)}</td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section id="diagnostics-operations" aria-labelledby="diagnostics-operations-heading">
+          <h3 id="diagnostics-operations-heading">Operations</h3>
+          <p class="panel__meta">
+            Operations count: <span id="diagnostics-operations-count">{@diagnostics_detail.diagnostics.operations_count}</span>
+          </p>
+        </section>
+      </section>
     </main>
     """
   end
@@ -1022,7 +1311,9 @@ defmodule FlowkitLive.Inspector do
       overlay_detail: nil,
       overlay_error: nil,
       trace_detail: nil,
-      trace_error: nil
+      trace_error: nil,
+      diagnostics_detail: nil,
+      diagnostics_error: nil
     )
   end
 
@@ -1067,7 +1358,9 @@ defmodule FlowkitLive.Inspector do
       overlay_detail: nil,
       overlay_error: nil,
       trace_detail: nil,
-      trace_error: nil
+      trace_error: nil,
+      diagnostics_detail: nil,
+      diagnostics_error: nil
     )
   end
 
@@ -1128,6 +1421,13 @@ defmodule FlowkitLive.Inspector do
     case reader_conn() do
       {:ok, conn} -> load_reader(socket, conn, namespace, {:trace, run_id})
       :error -> trace_error(socket, run_id, :unavailable)
+    end
+  end
+
+  defp load(socket, namespace, {:diagnostics, run_id}) do
+    case reader_conn() do
+      {:ok, conn} -> load_reader(socket, conn, namespace, {:diagnostics, run_id})
+      :error -> diagnostics_error(socket, run_id, :unavailable)
     end
   end
 
@@ -1193,6 +1493,27 @@ defmodule FlowkitLive.Inspector do
 
       _failure ->
         trace_error(socket, run_id, :unavailable)
+    end
+  end
+
+  defp load_reader(socket, conn, namespace, {:diagnostics, run_id}) do
+    observe_read()
+
+    case safe_reader(fn -> Reader.definition(conn, namespace, run_id) end) do
+      {:ok, result} ->
+        case validate_overlay(result) do
+          {:ok, pin, stage, entry_epoch, _visits, _definition} ->
+            load_diagnostics_reader(socket, conn, namespace, run_id, pin, stage, entry_epoch)
+
+          :error ->
+            diagnostics_error(socket, run_id, :unavailable)
+        end
+
+      :not_found ->
+        diagnostics_error(socket, run_id, :not_found)
+
+      _failure ->
+        diagnostics_error(socket, run_id, :unavailable)
     end
   end
 
@@ -1397,6 +1718,52 @@ defmodule FlowkitLive.Inspector do
     )
   end
 
+  defp load_diagnostics_reader(socket, conn, namespace, run_id, pin, stage, entry_epoch) do
+    observe_read()
+
+    case safe_reader(fn -> Reader.diagnostics(conn, namespace, run_id) end) do
+      {:ok, diagnostics} ->
+        case validate_diagnostics(diagnostics) do
+          {:ok, validated} ->
+            socket
+            |> reset_content()
+            |> assign(
+              page: :index,
+              selected_run: run_id,
+              selected_view: "diagnostics",
+              diagnostics_detail: %{
+                run_id: run_id,
+                pin: pin,
+                stage: stage,
+                entry_epoch: entry_epoch,
+                diagnostics: validated
+              },
+              diagnostics_error: nil
+            )
+
+          :error ->
+            diagnostics_error(socket, run_id, :unavailable)
+        end
+
+      :not_found ->
+        diagnostics_error(socket, run_id, :not_found)
+
+      _failure ->
+        diagnostics_error(socket, run_id, :unavailable)
+    end
+  end
+
+  defp diagnostics_error(socket, run_id, error) do
+    socket
+    |> reset_content()
+    |> assign(
+      page: :index,
+      selected_run: run_id,
+      selected_view: "diagnostics",
+      diagnostics_error: error
+    )
+  end
+
   defp validate_overlay(%{
          pin: %{
            workflow_id: workflow_id,
@@ -1456,6 +1823,182 @@ defmodule FlowkitLive.Inspector do
   end
 
   defp validate_trace(_trace), do: :error
+
+  defp validate_diagnostics(%{
+         tasks: tasks,
+         plans: plans,
+         branches: branches,
+         joins: joins,
+         operations_count: operations_count,
+         tasks_truncated?: tasks_truncated?,
+         plans_truncated?: plans_truncated?,
+         branches_truncated?: branches_truncated?,
+         joins_truncated?: joins_truncated?
+       }) do
+    if valid_diagnostics_envelope?(
+         tasks,
+         plans,
+         branches,
+         joins,
+         operations_count,
+         [tasks_truncated?, plans_truncated?, branches_truncated?, joins_truncated?]
+       ) and valid_diagnostics_entries?(tasks, plans, branches, joins) do
+      {:ok,
+       %{
+         tasks:
+           Enum.map(
+             tasks,
+             &Map.take(&1, [
+               :occurrence_id,
+               :attempt,
+               :queue,
+               :handler,
+               :available_at,
+               :lease_expires_at
+             ])
+           ),
+         plans:
+           Enum.map(
+             plans,
+             &Map.take(&1, [:entry_epoch, :step, :phase, :join_key, :revision, :created_at])
+           ),
+         branches:
+           Enum.map(
+             branches,
+             &Map.take(&1, [
+               :entry_epoch,
+               :step,
+               :phase,
+               :revision,
+               :branch_id,
+               :task_id,
+               :position,
+               :queue
+             ])
+           ),
+         joins:
+           Enum.map(
+             joins,
+             &Map.take(&1, [
+               :entry_epoch,
+               :step,
+               :phase,
+               :join_key,
+               :plan_revision,
+               :revision,
+               :created_at
+             ])
+           ),
+         operations_count: operations_count,
+         tasks_truncated?: tasks_truncated?,
+         plans_truncated?: plans_truncated?,
+         branches_truncated?: branches_truncated?,
+         joins_truncated?: joins_truncated?
+       }}
+    else
+      :error
+    end
+  end
+
+  defp validate_diagnostics(_diagnostics), do: :error
+
+  defp valid_diagnostics_envelope?(tasks, plans, branches, joins, operations_count, truncated) do
+    Enum.all?([tasks, plans, branches, joins], &is_list/1) and
+      Enum.all?(truncated, &is_boolean/1) and nonneg_integer?(operations_count)
+  end
+
+  defp valid_diagnostics_entries?(tasks, plans, branches, joins) do
+    Enum.all?(tasks, &valid_diagnostic_task?/1) and
+      Enum.all?(plans, &valid_diagnostic_plan?/1) and
+      Enum.all?(branches, &valid_diagnostic_branch?/1) and
+      Enum.all?(joins, &valid_diagnostic_join?/1)
+  end
+
+  defp valid_diagnostic_task?(
+         %{
+           occurrence_id: occurrence_id,
+           attempt: attempt,
+           queue: queue,
+           handler: handler,
+           available_at: available_at,
+           lease_expires_at: lease_expires_at
+         } = task
+       )
+       when map_size(task) == 6 do
+    nonempty_texts?([occurrence_id, queue, handler]) and
+      nonneg_integers?([attempt, available_at]) and optional_nonneg_integer?(lease_expires_at)
+  end
+
+  defp valid_diagnostic_task?(_task), do: false
+
+  defp valid_diagnostic_plan?(
+         %{
+           entry_epoch: entry_epoch,
+           step: step,
+           phase: phase,
+           join_key: join_key,
+           revision: revision,
+           created_at: created_at
+         } = plan
+       )
+       when map_size(plan) == 6 do
+    nonempty_texts?([step, phase, join_key]) and
+      nonneg_integers?([entry_epoch, created_at]) and positive_integers?([revision])
+  end
+
+  defp valid_diagnostic_plan?(_plan), do: false
+
+  defp valid_diagnostic_branch?(
+         %{
+           entry_epoch: entry_epoch,
+           step: step,
+           phase: phase,
+           revision: revision,
+           branch_id: branch_id,
+           task_id: task_id,
+           position: position,
+           queue: queue
+         } = branch
+       )
+       when map_size(branch) == 8 do
+    nonempty_texts?([step, phase, branch_id, task_id]) and
+      nonneg_integers?([entry_epoch, position]) and positive_integers?([revision]) and
+      optional_nonempty_text?(queue)
+  end
+
+  defp valid_diagnostic_branch?(_branch), do: false
+
+  defp valid_diagnostic_join?(
+         %{
+           entry_epoch: entry_epoch,
+           step: step,
+           phase: phase,
+           join_key: join_key,
+           plan_revision: plan_revision,
+           revision: revision,
+           created_at: created_at
+         } = join
+       )
+       when map_size(join) == 7 do
+    nonempty_texts?([step, phase, join_key]) and
+      nonneg_integers?([entry_epoch, created_at]) and positive_integers?([plan_revision]) and
+      positive_integers?([revision]) and revision >= plan_revision
+  end
+
+  defp valid_diagnostic_join?(_join), do: false
+
+  defp nonneg_integer?(value), do: is_integer(value) and value >= 0
+
+  defp positive_integers?(values),
+    do: Enum.all?(values, &is_integer/1) and Enum.all?(values, &(&1 >= 1))
+
+  defp nonneg_integers?(values), do: Enum.all?(values, &nonneg_integer?/1)
+  defp nonempty_text?(value), do: is_binary(value) and byte_size(value) > 0
+  defp nonempty_texts?(values), do: Enum.all?(values, &nonempty_text?/1)
+  defp optional_nonneg_integer?(nil), do: true
+  defp optional_nonneg_integer?(value), do: nonneg_integer?(value)
+  defp optional_nonempty_text?(nil), do: true
+  defp optional_nonempty_text?(value), do: nonempty_text?(value)
 
   defp valid_history_entry?(%{seq: seq, at: at, kind: kind} = entry)
        when map_size(entry) == 3 and is_integer(seq) and seq >= 0 and is_binary(kind) and
@@ -1881,6 +2424,7 @@ defmodule FlowkitLive.Inspector do
       "statechart" -> {:overlay, run_id, "statechart"}
       "workflow" -> {:overlay, run_id, "workflow"}
       "trace" -> {:trace, run_id}
+      "diagnostics" -> {:diagnostics, run_id}
       _other -> {:invalid_view, run_id}
     end
   end
@@ -1966,6 +2510,7 @@ defmodule FlowkitLive.Inspector do
   defp overlay_selector(run_id, "statechart"), do: {:overlay, run_id, "statechart"}
   defp overlay_selector(run_id, "workflow"), do: {:overlay, run_id, "workflow"}
   defp overlay_selector(run_id, "trace"), do: {:trace, run_id}
+  defp overlay_selector(run_id, "diagnostics"), do: {:diagnostics, run_id}
   defp overlay_selector(run_id, :invalid), do: {:invalid_view, run_id}
   defp overlay_selector(run_id, _view), do: {:run, run_id}
 
@@ -2098,6 +2643,23 @@ defmodule FlowkitLive.Inspector do
   defp trace_error_message(_error) do
     "Trace data is currently unavailable. No cached data is shown. Use Refresh to retry."
   end
+
+  defp diagnostics_error_message(:not_found), do: "Run not found in your authorized scope."
+
+  defp diagnostics_error_message(_error) do
+    "Diagnostics are currently unavailable. No cached data is shown. Use Refresh to retry."
+  end
+
+  defp format_lease_expires(nil), do: "unleased"
+
+  defp format_lease_expires(timestamp) when is_integer(timestamp) do
+    case DateTime.from_unix(timestamp, :millisecond) do
+      {:ok, datetime} -> Calendar.strftime(datetime, "%Y-%m-%d %H:%M:%S UTC")
+      _ -> "unavailable"
+    end
+  end
+
+  defp format_lease_expires(_timestamp), do: "unavailable"
 
   defp trace_transition(event) do
     "#{event.from || "—"} → #{event.to || "—"}"

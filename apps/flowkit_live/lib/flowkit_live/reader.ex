@@ -39,9 +39,16 @@ defmodule FlowkitLive.Reader do
   WHERE namespace = $1 AND run_id = $2
   """
 
+  @diagnostics_sql """
+  SELECT tasks, plans, branches, joins, operations_count
+  FROM inspector_gate.run_diagnostics
+  WHERE namespace = $1 AND run_id = $2
+  """
+
   @query_timeout 5_000
   @max_limit 50
   @max_trace_entries 200
+  @max_diagnostics_entries 200
   @max_bigint 9_223_372_036_854_775_807
 
   def page(conn, ns, status, cursor, limit) do
@@ -94,6 +101,23 @@ defmodule FlowkitLive.Reader do
         [[history, kernel_events]] -> parse_trace(history, kernel_events)
         [] -> :not_found
         _ -> {:error, :unavailable}
+      end
+    end
+  end
+
+  def diagnostics(conn, ns, run_id) do
+    with :ok <- validate_namespace(ns),
+         :ok <- validate_run_id(run_id),
+         {:ok, rows} <- query(conn, @diagnostics_sql, [ns, run_id]) do
+      case rows do
+        [[tasks, plans, branches, joins, operations_count]] ->
+          parse_diagnostics(tasks, plans, branches, joins, operations_count)
+
+        [] ->
+          :not_found
+
+        _ ->
+          {:error, :unavailable}
       end
     end
   end
@@ -200,6 +224,193 @@ defmodule FlowkitLive.Reader do
 
   defp decode_json(value) when is_list(value), do: {:ok, value}
   defp decode_json(_value), do: {:error, :unavailable}
+
+  defp parse_diagnostics(tasks_json, plans_json, branches_json, joins_json, operations_count) do
+    with {:ok, raw_tasks} <- decode_json(tasks_json),
+         {:ok, raw_plans} <- decode_json(plans_json),
+         {:ok, raw_branches} <- decode_json(branches_json),
+         {:ok, raw_joins} <- decode_json(joins_json),
+         true <-
+           is_list(raw_tasks) and is_list(raw_plans) and is_list(raw_branches) and
+             is_list(raw_joins),
+         true <- valid_bigint?(operations_count),
+         {:ok, tasks} <- validate_diagnostics_list(raw_tasks, &to_diagnostic_task/1),
+         {:ok, plans} <- validate_diagnostics_list(raw_plans, &to_diagnostic_plan/1),
+         {:ok, branches} <- validate_diagnostics_list(raw_branches, &to_diagnostic_branch/1),
+         {:ok, joins} <- validate_diagnostics_list(raw_joins, &to_diagnostic_join/1) do
+      {tasks, tasks_truncated?} = cap_diagnostics(tasks)
+      {plans, plans_truncated?} = cap_diagnostics(plans)
+      {branches, branches_truncated?} = cap_diagnostics(branches)
+      {joins, joins_truncated?} = cap_diagnostics(joins)
+
+      {:ok,
+       %{
+         tasks: tasks,
+         plans: plans,
+         branches: branches,
+         joins: joins,
+         operations_count: operations_count,
+         tasks_truncated?: tasks_truncated?,
+         plans_truncated?: plans_truncated?,
+         branches_truncated?: branches_truncated?,
+         joins_truncated?: joins_truncated?
+       }}
+    else
+      _ -> {:error, :unavailable}
+    end
+  end
+
+  defp validate_diagnostics_list(entries, loader) do
+    entries
+    |> Enum.reduce_while({:ok, []}, fn entry, {:ok, acc} ->
+      case loader.(entry) do
+        {:ok, normalized} -> {:cont, {:ok, [normalized | acc]}}
+        :error -> {:halt, :error}
+      end
+    end)
+    |> case do
+      {:ok, acc} -> {:ok, Enum.reverse(acc)}
+      :error -> {:error, :unavailable}
+    end
+  end
+
+  defp cap_diagnostics(entries) do
+    if length(entries) > @max_diagnostics_entries do
+      {Enum.take(entries, @max_diagnostics_entries), true}
+    else
+      {entries, false}
+    end
+  end
+
+  defp to_diagnostic_task(
+         %{
+           "occurrence_id" => occurrence_id,
+           "attempt" => attempt,
+           "queue" => queue,
+           "handler" => handler,
+           "available_at" => available_at,
+           "lease_expires_at" => lease
+         } = task
+       )
+       when map_size(task) == 6 do
+    with true <- valid_text?(occurrence_id) and valid_text?(queue) and valid_text?(handler),
+         true <- valid_bigint?(attempt) and valid_bigint?(available_at),
+         {:ok, lease} <- optional_bigint(lease) do
+      {:ok,
+       %{
+         occurrence_id: occurrence_id,
+         attempt: attempt,
+         queue: queue,
+         handler: handler,
+         available_at: available_at,
+         lease_expires_at: lease
+       }}
+    else
+      _ -> :error
+    end
+  end
+
+  defp to_diagnostic_task(_task), do: :error
+
+  defp to_diagnostic_plan(
+         %{
+           "entry_epoch" => entry_epoch,
+           "step" => step,
+           "phase" => phase,
+           "join_key" => join_key,
+           "revision" => revision,
+           "created_at" => created_at
+         } = plan
+       )
+       when map_size(plan) == 6 do
+    with true <- valid_bigint?(entry_epoch) and valid_bigint?(revision) and revision >= 1,
+         true <- valid_bigint?(created_at),
+         true <- valid_text?(step) and valid_text?(phase) and valid_text?(join_key) do
+      {:ok,
+       %{
+         entry_epoch: entry_epoch,
+         step: step,
+         phase: phase,
+         join_key: join_key,
+         revision: revision,
+         created_at: created_at
+       }}
+    else
+      _ -> :error
+    end
+  end
+
+  defp to_diagnostic_plan(_plan), do: :error
+
+  defp to_diagnostic_branch(
+         %{
+           "entry_epoch" => entry_epoch,
+           "step" => step,
+           "phase" => phase,
+           "revision" => revision,
+           "branch_id" => branch_id,
+           "task_id" => task_id,
+           "position" => position,
+           "queue" => queue
+         } = branch
+       )
+       when map_size(branch) == 8 do
+    with true <-
+           valid_bigint?(entry_epoch) and valid_bigint?(revision) and revision >= 1 and
+             valid_bigint?(position),
+         true <- valid_text?(step) and valid_text?(phase),
+         true <- valid_text?(branch_id) and valid_text?(task_id),
+         {:ok, queue} <- optional_text(queue) do
+      {:ok,
+       %{
+         entry_epoch: entry_epoch,
+         step: step,
+         phase: phase,
+         revision: revision,
+         branch_id: branch_id,
+         task_id: task_id,
+         position: position,
+         queue: queue
+       }}
+    else
+      _ -> :error
+    end
+  end
+
+  defp to_diagnostic_branch(_branch), do: :error
+
+  defp to_diagnostic_join(
+         %{
+           "entry_epoch" => entry_epoch,
+           "step" => step,
+           "phase" => phase,
+           "join_key" => join_key,
+           "plan_revision" => plan_revision,
+           "revision" => revision,
+           "created_at" => created_at
+         } = join
+       )
+       when map_size(join) == 7 do
+    with true <-
+           valid_bigint?(entry_epoch) and valid_bigint?(plan_revision) and plan_revision >= 1 and
+             valid_bigint?(revision) and revision >= plan_revision and valid_bigint?(created_at),
+         true <- valid_text?(step) and valid_text?(phase) and valid_text?(join_key) do
+      {:ok,
+       %{
+         entry_epoch: entry_epoch,
+         step: step,
+         phase: phase,
+         join_key: join_key,
+         plan_revision: plan_revision,
+         revision: revision,
+         created_at: created_at
+       }}
+    else
+      _ -> :error
+    end
+  end
+
+  defp to_diagnostic_join(_join), do: :error
 
   defp normalize_trace(raw_entries, loader) do
     entries =

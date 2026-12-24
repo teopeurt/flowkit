@@ -33,10 +33,12 @@ defmodule FlowkitLive.ReaderTest do
     assert is_tuple(cursor)
     assert {:ok, [b], cursor2} = Reader.page(db, "alpha", nil, cursor, 1)
     assert is_tuple(cursor2)
-    assert {:ok, [c], nil} = Reader.page(db, "alpha", nil, cursor2, 1)
+    assert {:ok, [c], cursor3} = Reader.page(db, "alpha", nil, cursor2, 1)
+    assert is_tuple(cursor3)
+    assert {:ok, [d], nil} = Reader.page(db, "alpha", nil, cursor3, 1)
 
-    assert MapSet.new([a.id, b.id, c.id]) ==
-             MapSet.new(["approval-demo", "second", "kernel-review"])
+    assert MapSet.new([a.id, b.id, c.id, d.id]) ==
+             MapSet.new(["approval-demo", "second", "kernel-review", "diagnostics-parked"])
 
     assert {:ok, [^row], nil} = Reader.page(db, "alpha", "Completed", nil, 10)
     assert {:error, :invalid} = Reader.page(db, "alpha", nil, nil, 51)
@@ -71,7 +73,7 @@ defmodule FlowkitLive.ReaderTest do
     assert {:ok, alpha_rows, nil} = Reader.page(db, "alpha", nil, nil, 50)
 
     assert MapSet.new(Enum.map(alpha_rows, & &1.id)) ==
-             MapSet.new(["approval-demo", "second", "kernel-review"])
+             MapSet.new(["approval-demo", "second", "kernel-review", "diagnostics-parked"])
 
     assert {:ok, beta_rows, nil} = Reader.page(db, "beta", "Waiting", nil, 50)
 
@@ -90,14 +92,19 @@ defmodule FlowkitLive.ReaderTest do
     assert second.updated_at == first.updated_at
     assert cursor2 == {updated_at, "kernel-review"}
 
-    assert {:ok, [third], nil} = Reader.page(db, "alpha", nil, cursor2, 1)
-    assert third.id == "approval-demo"
+    assert {:ok, [third], cursor3} = Reader.page(db, "alpha", nil, cursor2, 1)
+    assert third.id == "diagnostics-parked"
+    assert cursor3 == {updated_at, "diagnostics-parked"}
 
-    assert {:ok, [second_row, third_row], nil} =
+    assert {:ok, [fourth], nil} = Reader.page(db, "alpha", nil, cursor3, 1)
+    assert fourth.id == "approval-demo"
+
+    assert {:ok, [second_row, third_row, fourth_row], nil} =
              Reader.page(db, "alpha", nil, {updated_at, "second"}, 10)
 
     assert second_row.id == "kernel-review"
-    assert third_row.id == "approval-demo"
+    assert third_row.id == "diagnostics-parked"
+    assert fourth_row.id == "approval-demo"
 
     assert {:ok, [], nil} =
              Reader.page(db, "alpha", nil, {updated_at, "approval-demo"}, 10)
@@ -162,7 +169,7 @@ defmodule FlowkitLive.ReaderTest do
     assert max == overflow - 1
     assert {:ok, [], nil} = Reader.page(db, "alpha", nil, {0, "approval-demo"}, 10)
     assert {:error, :invalid} = Reader.page(db, "alpha", nil, {-1, "approval-demo"}, 10)
-    assert {:ok, [_, _, _], nil} = Reader.page(db, "alpha", nil, {max, "zzzz"}, 10)
+    assert {:ok, [_, _, _, _], nil} = Reader.page(db, "alpha", nil, {max, "zzzz"}, 10)
 
     assert {:error, :invalid} =
              Reader.page(db, "alpha", nil, {overflow, "approval-demo"}, 10)

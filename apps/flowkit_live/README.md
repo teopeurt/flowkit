@@ -5,12 +5,13 @@ executor runs and projects FlowKit definitions from PostgreSQL. It does not
 change FlowKit evaluation, execution, persistence formats, gRPC, or any sibling
 application.
 
-This slice covers the LV1–LV6 gates: an authenticated optional mount, bounded,
+This slice covers the LV1–LV7 gates: an authenticated optional mount, bounded,
 tenant-scoped run summaries, read-only definition pages plus pinned run
 overlays, a filterable/paged run explorer with stage and wait/timer summaries,
-and a separate trace view for durable history and interpreter transitions.
-Graph execution timelines, diagnostics, live follow and distribution remain
-subsequent milestones.
+a separate trace view for durable history and interpreter transitions, and a
+read-only per-run diagnostics view for tasks, branch plans, branches, joins and
+an operations count. Graph execution timelines, live follow and distribution
+remain subsequent milestones.
 
 ## Host integration
 
@@ -279,6 +280,90 @@ route (or reverting `FlowkitLive.Inspector` and this README), dropping
 host-owned reader connection. No executor state, migrations or store rows are
 written by the explorer, paging or trace reads.
 
+## Diagnostics view (LV7)
+
+Routes (all relative to the host mount base):
+
+- `GET {base}?run=<run_id>&view=diagnostics` — diagnostics page. Run detail now
+  links `Diagnostics view` alongside the statechart, workflow and trace links.
+  The page reads the pinned identity via `FlowkitLive.Reader.definition/3`
+  (definition id, workflow id, version, definition hash, current stage, entry
+  epoch) and the diagnostics projection via `FlowkitLive.Reader.diagnostics/3`.
+- Sections are **Tasks** (occurrence id, attempt, queue, handler, available at
+  UTC, lease expires UTC or `unleased`), **Branch plans**, **Branches**
+  (fan-out members: entry epoch, step, phase, revision, branch id, task id,
+  position, queue), **Joins** and an **Operations count**.
+- Empty sections render neutral messages (`No tasks recorded.`, `No branch
+  plans recorded.`, `No branches recorded.`, `No joins recorded.`). Not-found,
+  unavailable and malformed reads render neutral messages without cached data
+  or crashes; unknown `view` values are neutral as well.
+- Each list is capped at the first 200 entries per run, with explicit
+  truncation notices when capped. `Reader.diagnostics/3` returns the four lists
+  plus `tasks_truncated?`, `plans_truncated?`, `branches_truncated?`,
+  `joins_truncated?` and an integer `operations_count`.
+- Leases are shown only as their recorded `lease_expires_at` timestamp in UTC
+  (or `unleased` when nil). The page explicitly notes that lease expiry is
+  recorded metadata only and that **worker health is not observed**; no expiry
+  inference or worker liveness claim is made.
+- Hidden and never selected or rendered: `tasks.input`, `tasks.input_template`,
+  `tasks.lease_token`, `tasks.lease_owner`, `tasks.external_activity_id`,
+  `operations.result`, `operations.snapshot` and `branch_plans.plan`. Only the
+  allowlisted columns listed above cross the view, reader and UI validators.
+- Every route authorizes through `Access.scope/2` before any reader call. An
+  unauthorised diagnostics request redirects to `/forbidden` with the read
+  count unchanged; a successful page performs its two bounded reader calls
+  (`definition/3`, then `diagnostics/3`) only after authorization.
+
+### Diagnostics view SQL and grants
+
+The disposable fixture adds `inspector_gate.run_diagnostics` owned by the setup
+identity, revokes PUBLIC, and grants SELECT only to `inspector_reader`:
+
+```sql
+CREATE OR REPLACE VIEW inspector_gate.run_diagnostics AS
+SELECT r.namespace, r.run_id,
+  COALESCE((SELECT jsonb_agg(jsonb_build_object('occurrence_id', t.occurrence_id, 'attempt', t.attempt,
+      'queue', t.queue, 'handler', t.handler, 'available_at', t.available_at,
+      'lease_expires_at', t.lease_expires_at) ORDER BY t.occurrence_id, t.attempt)
+    FROM inspector_gate.tasks t WHERE t.namespace = r.namespace AND t.run_id = r.run_id), '[]'::jsonb) AS tasks,
+  COALESCE((SELECT jsonb_agg(jsonb_build_object('entry_epoch', p.entry_epoch, 'step', p.step, 'phase', p.phase,
+      'join_key', p.join_key, 'revision', p.revision, 'created_at', p.created_at) ORDER BY p.created_at, p.entry_epoch, p.step)
+    FROM inspector_gate.branch_plans p WHERE p.namespace = r.namespace AND p.run_id = r.run_id), '[]'::jsonb) AS plans,
+  COALESCE((SELECT jsonb_agg(jsonb_build_object('entry_epoch', b.entry_epoch, 'step', b.step, 'phase', b.phase,
+      'revision', b.revision, 'branch_id', b.branch_id, 'task_id', b.task_id, 'position', b.position, 'queue', b.queue)
+      ORDER BY b.entry_epoch, b.step, b.revision, b.position)
+    FROM inspector_gate.branch_tasks b WHERE b.namespace = r.namespace AND b.run_id = r.run_id), '[]'::jsonb) AS branches,
+  COALESCE((SELECT jsonb_agg(jsonb_build_object('entry_epoch', j.entry_epoch, 'step', j.step, 'phase', j.phase,
+      'join_key', j.join_key, 'plan_revision', j.plan_revision, 'revision', j.revision, 'created_at', j.created_at)
+      ORDER BY j.created_at, j.entry_epoch, j.step)
+    FROM inspector_gate.branch_joins j WHERE j.namespace = r.namespace AND j.run_id = r.run_id), '[]'::jsonb) AS joins,
+  (SELECT count(*) FROM inspector_gate.operations o WHERE o.namespace = r.namespace AND o.run_id = r.run_id) AS operations_count
+FROM inspector_gate.runs r;
+
+REVOKE ALL ON inspector_gate.run_diagnostics FROM PUBLIC;
+GRANT SELECT ON inspector_gate.run_diagnostics TO inspector_reader;
+```
+
+The fixture seeds a real `alpha/diagnostics-parked` run through the executor:
+an activity handler returns a retryable `ActivityError` once, so the executor
+commits a rescheduled attempt-2 task row with an unleased lease. No task,
+branch or operation rows are inserted by hand. The reader role remains unable
+to select `tasks.lease_token`, `tasks.input`, `operations.result` or
+`branch_plans.plan` from the base tables (`insufficient_privilege`); only the
+projected view columns are readable. `Reader.diagnostics/3` binds namespace and
+run id as parameters and validates every returned field, returning
+`:not_found`, `{:error, :invalid}` or neutral `{:error, :unavailable}` without
+driver details. The fixture's seeded run does not produce branch plan/branch/
+join rows (that requires an orchestration branch scenario), so those lists are
+empty for the seeded run and the tests assert the neutral empty states.
+
+Rollback for the diagnostics view is removing the `view=diagnostics` link and
+route handling from `FlowkitLive.Inspector`, reverting `Reader.diagnostics/3`
+and this README, dropping `inspector_gate.run_diagnostics` with its
+`inspector_reader` grants and the disposable schema, and shutting down the
+host-owned reader connection. No executor state, migrations or store rows are
+written by the diagnostics reads.
+
 ## Proven dependency versions
 
 Resolved in `mix.lock` for Elixir 1.18.3 / OTP 27 on Linux:
@@ -420,24 +505,33 @@ hosted CI.
 
 Rollback is unmounting the `flowkit_live/1` route, shutting down the
 host-owned Inspector `Postgrex` connection, and dropping the disposable
-`run_overview`/`run_trace`/`run_definitions` views and reader grants. No
-executor migrations or store writes are involved.
+`run_overview`/`run_trace`/`run_definitions`/`run_diagnostics` views and reader
+grants. No executor migrations or store writes are involved.
 
 Remaining visibility gaps for this gate:
 
 - Only run summary fields (`id`, `status`, `revision`, `updated_at`), the
   allowlisted overview fields (`stage`, wait/timer event/deadline fields), the
   trace fields (`seq`, recorded `at`/timestamp, `kind`, transition
-  `action`/`from`/`to`/`status`) and the allowlisted definition projections
-  described above are visible. Snapshots, inputs/outputs, errors, leases, tasks,
-  branches, joins, history payload `data`, event commands/notifications and
-  operation payloads stay hidden. Trace activity durations and retry attempts
+  `action`/`from`/`to`/`status`), the diagnostics summaries (task occurrence/
+  attempt/queue/handler/`available_at`/`lease_expires_at`, branch plan
+  `entry_epoch`/`step`/`phase`/`join_key`/`revision`/`created_at`, branch
+  entry/task/position/queue, join keys/revisions/`created_at`, operations count)
+  and the allowlisted definition projections described above are visible.
+  Snapshots, inputs/outputs, errors, lease tokens/owners, history payload
+  `data`, event commands/notifications, operation result/snapshot payloads and
+  branch plan payloads stay hidden. Trace activity durations and retry attempts
   are not recorded for these runs and are not inferred.
+- Diagnostics shows recorded `lease_expires_at` metadata only; live worker
+  health, heartbeats and claim ownership are not observed or inferred. The
+  seeded fixture run has no branch plans/branches/joins, so those sections are
+  exercised as neutral empty states rather than populated rows.
 - Explorer paging is bounded to at most 50 rows per page (default 50); trace
   history and kernel transition lists are each capped at the latest 200
-  entries with explicit truncation notices.
+  entries with explicit truncation notices, and each diagnostics list is capped
+  at the first 200 entries with explicit notices.
 - Host authentication, production schema selection and TLS deployment remain
   host-owned and out of scope for the fixed disposable fixture.
-- Graph execution timelines, diagnostics, live follow, distribution and other
-  later milestones are not delivered by these gates.
+- Graph execution timelines, live follow, distribution and other later
+  milestones are not delivered by these gates.
 - Browser evidence was recorded only with disposable synthetic fixture data.

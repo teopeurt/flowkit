@@ -1,7 +1,7 @@
 # Seeds real executor runs into a fresh disposable PostgreSQL 16 schema and
 # creates a SELECT-only, non-owner reader role. Never prints payloads or
 # credentials, and never drops the schema.
-alias FlowkitExec.{Engine, Recovery, Registry, Runtime}
+alias FlowkitExec.{ActivityError, Engine, Recovery, Registry, Runtime}
 alias FlowkitLang.Fixtures
 alias FlowkitStore.RunKey
 
@@ -73,6 +73,9 @@ handlers = %{
        "facts" => %{},
        "priorResult" => nil
      }}
+  end,
+  "parked.v1" => fn _call ->
+    {:error, ActivityError.failed("parked retryable failure", true)}
   end
 }
 
@@ -188,6 +191,83 @@ kernel_definition = %{
 
 true = kernel_run["status"] == "Waiting"
 true = kernel_run["stage"] == "review"
+
+# Alpha diagnostics-parked: one activity that fails retryably once, leaving a
+# rescheduled attempt-2 task row with no lease through the real executor.
+parked_definition = %{
+  "format" => "flowkit.durable/v1",
+  "workflowId" => "parked-flow",
+  "definitionId" => "parked-v1",
+  "version" => 1,
+  "initialStage" => "work",
+  "stages" => %{
+    "work" => %{
+      "operations" => [
+        %{
+          "kind" => "activity",
+          "id" => "park",
+          "handler" => "parked.v1",
+          "input" => %{"request" => %{"ref" => "$.input.request"}},
+          "retry" => %{"maxAttempts" => 2, "backoffMs" => 5_000, "maxBackoffMs" => 5_000},
+          "timeoutMs" => 5_000
+        }
+      ],
+      "terminal" => true
+    }
+  },
+  "capabilities" => ["durable-activities", "retries"]
+}
+
+{:ok, _parked_started} =
+  Runtime.start(
+    runtime,
+    parked_definition,
+    "diagnostics-parked",
+    %{
+      "request" => canary_input
+    },
+    "alpha"
+  )
+
+{:ok, parked_result} =
+  Runtime.poll_and_execute_in(runtime, "alpha", "default", "inspector-worker")
+
+true = parked_result["status"] == "Running"
+
+%{
+  rows: [
+    [
+      parked_occurrence,
+      parked_attempt,
+      parked_queue,
+      parked_handler,
+      parked_available_at,
+      parked_lease_token,
+      parked_lease_owner,
+      parked_lease_expires_at
+    ]
+  ]
+} =
+  FlowkitStore.Repo.query!(
+    """
+    SELECT occurrence_id, attempt, queue, handler, available_at,
+           lease_token, lease_owner, lease_expires_at
+    FROM inspector_gate.tasks
+    WHERE namespace = 'alpha' AND run_id = 'diagnostics-parked'
+    ORDER BY occurrence_id, attempt
+    LIMIT 1
+    """,
+    []
+  )
+
+true = is_binary(parked_occurrence)
+true = parked_attempt >= 1
+true = parked_queue == "default"
+true = parked_handler == "parked.v1"
+true = is_integer(parked_available_at)
+true = parked_lease_token == nil
+true = parked_lease_owner == nil
+true = parked_lease_expires_at == nil
 
 true = length(:ets.tab2list(publications)) == 1
 
@@ -322,6 +402,41 @@ FlowkitStore.Repo.query!(
 
 FlowkitStore.Repo.query!(
   "GRANT SELECT ON inspector_gate.run_trace TO #{reader_role}",
+  []
+)
+
+FlowkitStore.Repo.query!(
+  """
+  CREATE OR REPLACE VIEW inspector_gate.run_diagnostics AS
+  SELECT r.namespace, r.run_id,
+    COALESCE((SELECT jsonb_agg(jsonb_build_object('occurrence_id', t.occurrence_id, 'attempt', t.attempt,
+        'queue', t.queue, 'handler', t.handler, 'available_at', t.available_at,
+        'lease_expires_at', t.lease_expires_at) ORDER BY t.occurrence_id, t.attempt)
+      FROM inspector_gate.tasks t WHERE t.namespace = r.namespace AND t.run_id = r.run_id), '[]'::jsonb) AS tasks,
+    COALESCE((SELECT jsonb_agg(jsonb_build_object('entry_epoch', p.entry_epoch, 'step', p.step, 'phase', p.phase,
+        'join_key', p.join_key, 'revision', p.revision, 'created_at', p.created_at) ORDER BY p.created_at, p.entry_epoch, p.step)
+      FROM inspector_gate.branch_plans p WHERE p.namespace = r.namespace AND p.run_id = r.run_id), '[]'::jsonb) AS plans,
+    COALESCE((SELECT jsonb_agg(jsonb_build_object('entry_epoch', b.entry_epoch, 'step', b.step, 'phase', b.phase,
+        'revision', b.revision, 'branch_id', b.branch_id, 'task_id', b.task_id, 'position', b.position, 'queue', b.queue)
+        ORDER BY b.entry_epoch, b.step, b.revision, b.position)
+      FROM inspector_gate.branch_tasks b WHERE b.namespace = r.namespace AND b.run_id = r.run_id), '[]'::jsonb) AS branches,
+    COALESCE((SELECT jsonb_agg(jsonb_build_object('entry_epoch', j.entry_epoch, 'step', j.step, 'phase', j.phase,
+        'join_key', j.join_key, 'plan_revision', j.plan_revision, 'revision', j.revision, 'created_at', j.created_at)
+        ORDER BY j.created_at, j.entry_epoch, j.step)
+      FROM inspector_gate.branch_joins j WHERE j.namespace = r.namespace AND j.run_id = r.run_id), '[]'::jsonb) AS joins,
+    (SELECT count(*) FROM inspector_gate.operations o WHERE o.namespace = r.namespace AND o.run_id = r.run_id) AS operations_count
+  FROM inspector_gate.runs r
+  """,
+  []
+)
+
+FlowkitStore.Repo.query!(
+  "REVOKE ALL ON inspector_gate.run_diagnostics FROM PUBLIC",
+  []
+)
+
+FlowkitStore.Repo.query!(
+  "GRANT SELECT ON inspector_gate.run_diagnostics TO #{reader_role}",
   []
 )
 

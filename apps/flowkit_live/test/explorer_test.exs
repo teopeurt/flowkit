@@ -141,31 +141,37 @@ defmodule FlowkitLive.ExplorerTest do
     refute Map.has_key?(params, "status")
 
     first_ids =
-      Regex.scan(~r/id="run-(approval-demo|second|kernel-review)"/, html, capture: :all_but_first)
+      Regex.scan(~r/id="run-(approval-demo|second|kernel-review|diagnostics-parked)"/, html,
+        capture: :all_but_first
+      )
 
     next_html = render_patch(view, next_href)
     page_two = render(view)
 
+    assert has_element?(view, "#run-diagnostics-parked")
     assert has_element?(view, "#run-approval-demo")
     refute has_element?(view, "#run-second")
     refute has_element?(view, "#run-kernel-review")
     assert has_element?(view, "#page-reset")
 
     second_ids =
-      Regex.scan(~r/id="run-(approval-demo|second|kernel-review)"/, page_two,
+      Regex.scan(~r/id="run-(approval-demo|second|kernel-review|diagnostics-parked)"/, page_two,
         capture: :all_but_first
       )
 
-    assert Enum.map(second_ids, &List.first/1) == ["approval-demo"]
+    assert Enum.map(second_ids, &List.first/1) == ["diagnostics-parked", "approval-demo"]
     all_ids = Enum.map(first_ids ++ second_ids, &List.first/1)
     assert Enum.uniq(all_ids) == all_ids
-    assert MapSet.new(all_ids) == MapSet.new(["approval-demo", "second", "kernel-review"])
+
+    assert MapSet.new(all_ids) ==
+             MapSet.new(["approval-demo", "second", "kernel-review", "diagnostics-parked"])
 
     reset_href = link_href(view, "#page-reset")
     render_patch(view, reset_href)
     assert has_element?(view, "#run-second")
     assert has_element?(view, "#run-kernel-review")
     refute has_element?(view, "#run-approval-demo")
+    refute has_element?(view, "#run-diagnostics-parked")
 
     assert next_html =~ "approval-demo"
   end

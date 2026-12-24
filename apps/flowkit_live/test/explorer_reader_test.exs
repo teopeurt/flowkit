@@ -78,7 +78,7 @@ defmodule FlowkitLive.ExplorerReaderTest do
     refute Enum.any?(alpha_rows, &(&1.id == "private"))
 
     assert MapSet.new(Enum.map(alpha_rows, & &1.id)) ==
-             MapSet.new(["approval-demo", "second", "kernel-review"])
+             MapSet.new(["approval-demo", "second", "kernel-review", "diagnostics-parked"])
 
     assert {:ok, [alpha_approval], nil} = Reader.overview(db, "alpha", "Completed", nil, 50)
     assert alpha_approval.id == "approval-demo"
@@ -94,14 +94,14 @@ defmodule FlowkitLive.ExplorerReaderTest do
 
     {all_ids, all_pages} = collect_overview(db, "alpha", nil, 1)
 
-    assert all_pages == 3
+    assert all_pages == 4
     assert Enum.uniq(all_ids) == all_ids
 
     assert MapSet.new(all_ids) ==
-             MapSet.new(["approval-demo", "second", "kernel-review"])
+             MapSet.new(["approval-demo", "second", "kernel-review", "diagnostics-parked"])
 
     assert {:ok, final_rows, nil} = Reader.overview(db, "alpha", nil, nil, 50)
-    assert length(final_rows) == 3
+    assert length(final_rows) == 4
   end
 
   test "trace exposes ordered durable history with exact keys", %{db: db} do
