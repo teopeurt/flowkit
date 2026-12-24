@@ -1,0 +1,37 @@
+{
+  "inputs": [
+    {
+      "entry": "erase using geo discrepancy",
+      "expect": { "hidden": "member culture combine", "architect": 20030219 }
+    },
+    {
+      "entry": "spring still stair",
+      "expect": { "hidden": true, "architect": 6412 }
+    }
+  ],
+  "canonical_vectors": [
+    {
+      "value": { "b": 1, "a": [1, 2, { "d": null, "c": "x" }] },
+      "canonical": "{\"a\":[1,2,{\"c\":\"x\",\"d\":null}],\"b\":1}"
+    },
+    {
+      "value": { "n": 1.0, "negative": -0.0, "big": 9007199254740992 },
+      "canonical": "{\"big\":9007199254740992,\"n\":1,\"negative\":0}"
+    },
+    {
+      "value": { "unicode": "héllo ✓ 𝄞", "escapes": "\"\\\n\t\u0001" },
+      "canonical": "{\"escapes\":\"\\\"\\\\\\n\\t\\u0001\",\"unicode\":\"héllo ✓ 𝄞\"}"
+    },
+    {
+      "value": [true, false, null, [], {}],
+      "canonical": "[true,false,null,[],{}]"
+    }
+  ],
+  "hash_vectors": [
+    {
+      "value": { "request": "purchase-42", "multiplier": 3 },
+      "canonical": "{\"multiplier\":3,\"request\":\"purchase-42\"}",
+      "sha256": "fbb41edc467ab22a35b8d138135c487a1c7b9cc7bafc9c9f4316424e45951046"
+    }
+  ]
+}

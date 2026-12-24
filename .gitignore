@@ -8,3 +8,9 @@ coverage/
 .env.*
 !.env.example
 target/
+
+# Elixir build artifacts
+apps/*/_build/
+apps/*/deps/
+erl_crash.dump
+test/conformance/fixtures/node_modules

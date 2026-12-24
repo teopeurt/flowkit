@@ -1,0 +1,171 @@
+name: Elixir executor
+
+# CI gate for the Elixir executor package (apps/flowkit_lang, apps/flowkit_store,
+# apps/flowkit_exec): format, Credo, Dialyzer and the full test suites against a
+# real disposable PostgreSQL 16 service.
+#
+# The mixed-fleet interop proof (`apps/flowkit_exec/test/interop_test.exs`) is
+# excluded by default: it needs the pinned Rust reference worktree plus a
+# harness binary built from it (see `apps/flowkit_exec/test/interop/` and
+# `docs/elixir-executor.md`). It runs as an evidenced local gate; CI makes no
+# hosted-run claim for it.
+#
+# The E17 transport-policy tests are a fail-closed gate, not a skip: they
+# deliberately fail when the TLS fixtures are absent. The Test step provisions
+# them on the runner itself — it generates the CA/server/other-CA PEMs and
+# starts a second disposable `postgres:16` container with `ssl=on` (server cert
+# valid for DNS:localhost) — and exports
+# `FLOWKIT_TEST_POSTGRES_TLS_URL`/`_CA`/`_OTHER_CA` alongside the plain
+# `FLOWKIT_TEST_POSTGRES_URL` for every app's test run.
+
+on:
+  pull_request:
+    paths:
+      - "apps/**"
+      - "test/conformance/fixtures/**"
+      - ".github/workflows/elixir.yml"
+  push:
+    branches: [main]
+    paths:
+      - "apps/**"
+      - "test/conformance/fixtures/**"
+      - ".github/workflows/elixir.yml"
+
+permissions:
+  contents: read
+
+env:
+  MIX_ENV: test
+  LANG: en_US.UTF-8
+  LC_ALL: en_US.UTF-8
+  FLOWKIT_TEST_POSTGRES_URL: postgresql://postgres@postgres:5432/postgres
+  # TLS fixtures for the E17 transport-policy gate (provisioned in the Test
+  # step: certs generated under /tmp/flowkit-ci-tls, TLS endpoint on 5433).
+  FLOWKIT_TEST_POSTGRES_TLS_URL: postgresql://postgres@localhost:5433/postgres
+  FLOWKIT_TEST_POSTGRES_TLS_CA: /tmp/flowkit-ci-tls/ca.crt
+  FLOWKIT_TEST_POSTGRES_TLS_OTHER_CA: /tmp/flowkit-ci-tls/other-ca.crt
+
+jobs:
+  elixir:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Check out FlowKit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Elixir 1.18.3 / OTP 27
+        uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
+        with:
+          elixir-version: "1.18.3"
+          otp-version: "27.3"
+
+      - name: Restore dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            apps/*/deps
+          key:
+            hex-${{ runner.os }}-${{ hashFiles('apps/*/mix.lock') }}
+
+      - name: Install dependencies
+        run: |
+          for app in apps/*/; do
+            (cd "$app" && mix deps.get)
+          done
+
+      - name: Restore Dialyzer PLTs
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/flowkit-dialyzer
+          key:
+            dialyzer-${{ runner.os }}-1.18.3-27.3-${{ hashFiles('apps/*/mix.lock') }}
+
+      - name: Check formatting
+        run: |
+          status=0
+          for app in apps/*/; do
+            echo "== $app mix format --check-formatted"
+            (cd "$app" && mix format --check-formatted) || status=1
+          done
+          exit "$status"
+
+      - name: Credo
+        run: |
+          status=0
+          for app in apps/*/; do
+            echo "== $app mix credo"
+            (cd "$app" && mix credo) || status=1
+          done
+          exit "$status"
+
+      - name: Dialyzer
+        env:
+          DIALYZER_DIR: ~/.cache/flowkit-dialyzer
+        run: |
+          status=0
+          for app in apps/*/; do
+            echo "== $app mix dialyzer"
+            (cd "$app" && mix dialyzer) || status=1
+          done
+          exit "$status"
+
+      - name: Test
+        run: |
+          # Disposable TLS PostgreSQL 16 on 127.0.0.1:5433, server certificate
+          # signed by the generated CA for DNS:localhost (the TLS URL host), so
+          # `:require` with the CA connects and the OTHER_CA probe is rejected.
+          mkdir -p /tmp/flowkit-ci-tls
+          cd /tmp/flowkit-ci-tls
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.crt \
+            -subj "/CN=flowkit-ci-test-ca" -days 3 >/dev/null 2>&1
+          openssl req -newkey rsa:2048 -nodes -keyout server.key -out server.csr \
+            -subj "/CN=localhost" >/dev/null 2>&1
+          printf "subjectAltName=DNS:localhost\n" > server-ext.cnf
+          openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -out server.crt \
+            -days 3 -extfile server-ext.cnf >/dev/null 2>&1
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout other-ca.key -out other-ca.crt \
+            -subj "/CN=flowkit-ci-other-ca" -days 3 >/dev/null 2>&1
+          cd - >/dev/null
+
+          docker run --rm -d --name flowkit-ci-pg-tls \
+            -e POSTGRES_HOST_AUTH_METHOD=trust \
+            -p 5433:5432 \
+            -v /tmp/flowkit-ci-tls:/certs:ro \
+            postgres:16 bash -c 'cp /certs/server.crt /certs/server.key /var/lib/postgresql/ \
+              && chown postgres:postgres /var/lib/postgresql/server.crt /var/lib/postgresql/server.key \
+              && chmod 600 /var/lib/postgresql/server.key \
+              && exec docker-entrypoint.sh postgres -c ssl=on \
+                   -c ssl_cert_file=/var/lib/postgresql/server.crt \
+                   -c ssl_key_file=/var/lib/postgresql/server.key'
+
+          ready=1
+          for _ in $(seq 1 30); do
+            if docker exec flowkit-ci-pg-tls pg_isready -U postgres >/dev/null 2>&1; then
+              ready=0
+              break
+            fi
+            sleep 1
+          done
+
+          status="$ready"
+          if [ "$ready" -eq 0 ]; then
+            status=0
+            for app in apps/*/; do
+              echo "== $app mix test"
+              (cd "$app" && mix test --warnings-as-errors) || status=1
+            done
+          fi
+
+          docker rm -f flowkit-ci-pg-tls >/dev/null 2>&1 || true
+          exit "$status"

@@ -1,0 +1,906 @@
+{
+  "format": "flowkit.kernel-profile-vector/v1",
+  "profiles": [
+    "reduced",
+    "full"
+  ],
+  "approvalPin": {
+    "fixture": "portable-approval.json",
+    "hash": "sha256:5927d5656bcaf75b783a92c0d9dedac0d9aba005c4aa65b4dfd27d29fed34076"
+  },
+  "cases": [
+    {
+      "id": "full-entry-and-sla",
+      "input": {
+        "profile": "full",
+        "definition": {
+          "id": "profile-entry-sla",
+          "version": 1,
+          "roles": [
+            "author",
+            "reviewer",
+            "supervisor"
+          ],
+          "tracks": {
+            "visibility": {
+              "initial": "private",
+              "values": [
+                "private",
+                "public"
+              ]
+            }
+          },
+          "initialStage": "draft",
+          "initialStatus": "pending",
+          "actions": {
+            "escalate": {
+              "to": "review",
+              "kind": "system",
+              "status": "escalated",
+              "notify": {
+                "template": "escalated",
+                "channels": [
+                  "email"
+                ],
+                "to": [
+                  "supervisor"
+                ]
+              }
+            }
+          },
+          "stages": {
+            "draft": {
+              "pendingRole": "author",
+              "steady": true,
+              "entry": [
+                {
+                  "kind": "system",
+                  "ref": "prepareDraft"
+                },
+                {
+                  "kind": "ai",
+                  "ref": "reviewDraft",
+                  "gate": "auto",
+                  "decide": "approveRule"
+                },
+                {
+                  "kind": "rule",
+                  "ref": "classifyRule"
+                },
+                {
+                  "kind": "orchestrate",
+                  "ref": "fanOut",
+                  "gate": "human"
+                }
+              ],
+              "entryNotify": {
+                "template": "stageEntered",
+                "channels": [
+                  "email"
+                ],
+                "to": [
+                  "author"
+                ]
+              },
+              "actions": {
+                "submit": {
+                  "to": "review",
+                  "kind": "human",
+                  "status": "submitted",
+                  "pendingRole": "reviewer",
+                  "tracks": {
+                    "visibility": "private"
+                  },
+                  "guards": [
+                    "hasContent"
+                  ],
+                  "policy": "authorOnly",
+                  "notify": [
+                    {
+                      "template": "reviewRequested",
+                      "channels": [
+                        "email"
+                      ],
+                      "to": [
+                        "reviewer"
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            "review": {
+              "pendingRole": "reviewer",
+              "sla": {
+                "after": "72h",
+                "escalate": {
+                  "notify": "supervisor",
+                  "action": "publish"
+                }
+              },
+              "actions": {
+                "publish": {
+                  "to": "published",
+                  "kind": "system",
+                  "status": "approved",
+                  "tracks": {
+                    "visibility": "public"
+                  },
+                  "notify": {
+                    "template": "published",
+                    "channels": [
+                      "email"
+                    ]
+                  }
+                }
+              }
+            },
+            "published": {
+              "final": true
+            }
+          }
+        }
+      },
+      "expect": {
+        "ok": true,
+        "profile": "full",
+        "canonical": "{\"actions\":{\"escalate\":{\"kind\":\"system\",\"notify\":{\"channels\":[\"email\"],\"template\":\"escalated\",\"to\":[\"supervisor\"]},\"status\":\"escalated\",\"to\":\"review\"}},\"id\":\"profile-entry-sla\",\"initialStage\":\"draft\",\"initialStatus\":\"pending\",\"roles\":[\"author\",\"reviewer\",\"supervisor\"],\"stages\":{\"draft\":{\"actions\":{\"submit\":{\"guards\":[\"hasContent\"],\"kind\":\"human\",\"notify\":[{\"channels\":[\"email\"],\"template\":\"reviewRequested\",\"to\":[\"reviewer\"]}],\"pendingRole\":\"reviewer\",\"policy\":\"authorOnly\",\"status\":\"submitted\",\"to\":\"review\",\"tracks\":{\"visibility\":\"private\"}}},\"entry\":[{\"kind\":\"system\",\"ref\":\"prepareDraft\"},{\"decide\":\"approveRule\",\"gate\":\"auto\",\"kind\":\"ai\",\"ref\":\"reviewDraft\"},{\"kind\":\"rule\",\"ref\":\"classifyRule\"},{\"gate\":\"human\",\"kind\":\"orchestrate\",\"ref\":\"fanOut\"}],\"entryNotify\":{\"channels\":[\"email\"],\"template\":\"stageEntered\",\"to\":[\"author\"]},\"pendingRole\":\"author\",\"steady\":true},\"published\":{\"final\":true},\"review\":{\"actions\":{\"publish\":{\"kind\":\"system\",\"notify\":{\"channels\":[\"email\"],\"template\":\"published\"},\"status\":\"approved\",\"to\":\"published\",\"tracks\":{\"visibility\":\"public\"}}},\"pendingRole\":\"reviewer\",\"sla\":{\"after\":\"72h\",\"escalate\":{\"action\":\"publish\",\"notify\":\"supervisor\"}}}},\"tracks\":{\"visibility\":{\"initial\":\"private\",\"values\":[\"private\",\"public\"]}},\"version\":1}",
+        "hash": "sha256:0d932213254908a915633ab7b72373a2c476830d260fbe1d1a7acec5934c6e3f"
+      }
+    },
+    {
+      "id": "full-omitted-optional",
+      "input": {
+        "profile": "full",
+        "definition": {
+          "id": "omission-vector",
+          "version": 1,
+          "roles": [
+            "author"
+          ],
+          "initialStage": "draft",
+          "stages": {
+            "draft": {
+              "actions": {
+                "finish": {
+                  "to": "done"
+                }
+              }
+            },
+            "done": {
+              "final": true
+            }
+          }
+        }
+      },
+      "expect": {
+        "ok": true,
+        "profile": "full",
+        "canonical": "{\"id\":\"omission-vector\",\"initialStage\":\"draft\",\"roles\":[\"author\"],\"stages\":{\"done\":{\"final\":true},\"draft\":{\"actions\":{\"finish\":{\"to\":\"done\"}}}},\"version\":1}",
+        "hash": "sha256:a3251f859cd131a797cbb8cf73b8cef7c3e37de198dea4ed808fce82c16c67d4"
+      }
+    },
+    {
+      "id": "full-explicit-null",
+      "input": {
+        "profile": "full",
+        "definition": {
+          "id": "omission-vector",
+          "version": 1,
+          "roles": [
+            "author"
+          ],
+          "initialStage": "draft",
+          "stages": {
+            "draft": {
+              "pendingRole": null,
+              "actions": {
+                "finish": {
+                  "to": "done",
+                  "pendingRole": null,
+                  "tracks": {},
+                  "guards": []
+                }
+              }
+            },
+            "done": {
+              "final": true,
+              "steady": false
+            }
+          }
+        }
+      },
+      "expect": {
+        "ok": true,
+        "profile": "full",
+        "canonical": "{\"id\":\"omission-vector\",\"initialStage\":\"draft\",\"roles\":[\"author\"],\"stages\":{\"done\":{\"final\":true,\"steady\":false},\"draft\":{\"actions\":{\"finish\":{\"guards\":[],\"pendingRole\":null,\"to\":\"done\",\"tracks\":{}}},\"pendingRole\":null}},\"version\":1}",
+        "hash": "sha256:844d6242dc288fc0c0dec2e311b80fd6f01677f80fb84dfc6ced37984dd23a31"
+      }
+    },
+    {
+      "id": "reduced-valid-minimal",
+      "input": {
+        "profile": "reduced",
+        "definition": {
+          "id": "omission-vector",
+          "version": 1,
+          "roles": [
+            "author"
+          ],
+          "initialStage": "draft",
+          "stages": {
+            "draft": {
+              "actions": {
+                "finish": {
+                  "to": "done"
+                }
+              }
+            },
+            "done": {
+              "final": true
+            }
+          }
+        }
+      },
+      "expect": {
+        "ok": true,
+        "profile": "reduced",
+        "canonical": "{\"id\":\"omission-vector\",\"initialStage\":\"draft\",\"roles\":[\"author\"],\"stages\":{\"done\":{\"final\":true},\"draft\":{\"actions\":{\"finish\":{\"to\":\"done\"}}}},\"version\":1}",
+        "hash": "sha256:a3251f859cd131a797cbb8cf73b8cef7c3e37de198dea4ed808fce82c16c67d4"
+      }
+    },
+    {
+      "id": "full-malformed-nested-stage-typo",
+      "input": {
+        "profile": "full",
+        "definition": {
+          "id": "omission-vector",
+          "version": 1,
+          "roles": [
+            "author"
+          ],
+          "initialStage": "draft",
+          "stages": {
+            "draft": {
+              "actions": {
+                "finish": {
+                  "to": "done"
+                }
+              },
+              "steaddy": true
+            },
+            "done": {
+              "final": true
+            }
+          }
+        }
+      },
+      "expect": {
+        "ok": false,
+        "kind": "malformed",
+        "code": "UNKNOWN_FIELD",
+        "path": "stages.draft.steaddy"
+      }
+    },
+    {
+      "id": "full-malformed-unknown-action-field",
+      "input": {
+        "profile": "full",
+        "definition": {
+          "id": "omission-vector",
+          "version": 1,
+          "roles": [
+            "author"
+          ],
+          "initialStage": "draft",
+          "stages": {
+            "draft": {
+              "actions": {
+                "finish": {
+                  "to": "done",
+                  "unexpected": true
+                }
+              }
+            },
+            "done": {
+              "final": true
+            }
+          }
+        }
+      },
+      "expect": {
+        "ok": false,
+        "kind": "malformed",
+        "code": "UNKNOWN_FIELD",
+        "path": "stages.draft.actions.finish.unexpected"
+      }
+    },
+    {
+      "id": "reduced-unsupported-entry",
+      "input": {
+        "profile": "reduced",
+        "definition": {
+          "id": "reduced-entry-unsupported",
+          "version": 1,
+          "roles": [
+            "author"
+          ],
+          "initialStage": "draft",
+          "stages": {
+            "draft": {
+              "entry": [
+                {
+                  "kind": "system",
+                  "ref": "prepareDraft"
+                }
+              ],
+              "actions": {
+                "finish": {
+                  "to": "done"
+                }
+              }
+            },
+            "done": {
+              "final": true
+            }
+          }
+        }
+      },
+      "expect": {
+        "ok": false,
+        "kind": "unsupported",
+        "code": "UNSUPPORTED_PROFILE_FIELD",
+        "path": "stages.draft.entry"
+      }
+    },
+    {
+      "id": "reduced-unsupported-sla",
+      "input": {
+        "profile": "reduced",
+        "definition": {
+          "id": "reduced-sla-unsupported",
+          "version": 1,
+          "roles": [
+            "author"
+          ],
+          "initialStage": "draft",
+          "stages": {
+            "draft": {
+              "actions": {
+                "submit": {
+                  "to": "review"
+                }
+              }
+            },
+            "review": {
+              "sla": {
+                "after": "1h",
+                "escalate": {
+                  "notify": "author"
+                }
+              },
+              "actions": {
+                "finish": {
+                  "to": "done"
+                }
+              }
+            },
+            "done": {
+              "final": true
+            }
+          }
+        }
+      },
+      "expect": {
+        "ok": false,
+        "kind": "unsupported",
+        "code": "UNSUPPORTED_PROFILE_FIELD",
+        "path": "stages.review.sla"
+      }
+    },
+    {
+      "id": "reduced-unsupported-action-notify",
+      "input": {
+        "profile": "reduced",
+        "definition": {
+          "id": "reduced-notify-unsupported",
+          "version": 1,
+          "roles": [
+            "author"
+          ],
+          "initialStage": "draft",
+          "stages": {
+            "draft": {
+              "actions": {
+                "finish": {
+                  "to": "done",
+                  "notify": {
+                    "template": "done",
+                    "channels": [
+                      "email"
+                    ],
+                    "to": [
+                      "author"
+                    ]
+                  }
+                }
+              }
+            },
+            "done": {
+              "final": true
+            }
+          }
+        }
+      },
+      "expect": {
+        "ok": false,
+        "kind": "unsupported",
+        "code": "UNSUPPORTED_PROFILE_FIELD",
+        "path": "stages.draft.actions.finish.notify"
+      }
+    },
+    {
+      "id": "reduced-malformed-unknown-field",
+      "input": {
+        "profile": "reduced",
+        "definition": {
+          "id": "omission-vector",
+          "version": 1,
+          "roles": [
+            "author"
+          ],
+          "initialStage": "draft",
+          "stages": {
+            "draft": {
+              "actions": {
+                "finish": {
+                  "to": "done"
+                }
+              },
+              "steaddy": true
+            },
+            "done": {
+              "final": true
+            }
+          }
+        }
+      },
+      "expect": {
+        "ok": false,
+        "kind": "malformed",
+        "code": "UNKNOWN_FIELD",
+        "path": "stages.draft.steaddy"
+      }
+    },
+    {
+      "id": "malformed-unknown-profile-tag",
+      "input": {
+        "profile": "portable",
+        "definition": {
+          "id": "omission-vector",
+          "version": 1,
+          "roles": [
+            "author"
+          ],
+          "initialStage": "draft",
+          "stages": {
+            "draft": {
+              "actions": {
+                "finish": {
+                  "to": "done"
+                }
+              }
+            },
+            "done": {
+              "final": true
+            }
+          }
+        }
+      },
+      "expect": {
+        "ok": false,
+        "kind": "malformed",
+        "code": "INVALID_PROFILE_INPUT",
+        "path": "profile"
+      }
+    },
+    {
+      "id": "full-malformed-root-extra-and-negative-version",
+      "input": {
+        "profile": "full",
+        "definition": {
+          "id": "regression-vector",
+          "version": -1,
+          "roles": [
+            "author"
+          ],
+          "initialStage": "draft",
+          "stages": {
+            "draft": {
+              "actions": {
+                "finish": {
+                  "to": "done"
+                }
+              }
+            },
+            "done": {
+              "final": true
+            }
+          },
+          "unexpectedRoot": true
+        }
+      },
+      "expect": {
+        "ok": false,
+        "kind": "malformed",
+        "code": "UNKNOWN_FIELD",
+        "path": "unexpectedRoot"
+      }
+    },
+    {
+      "id": "full-malformed-nested-unknown-precedence",
+      "input": {
+        "profile": "full",
+        "definition": {
+          "id": "regression-vector",
+          "version": 1,
+          "roles": [
+            "author"
+          ],
+          "initialStage": "draft",
+          "stages": {
+            "draft": {
+              "actions": {
+                "finish": {
+                  "to": "done",
+                  "zzzActionUnknown": 1
+                }
+              },
+              "zzzUnknown": true,
+              "aaaUnknown": true,
+              "final": "not-a-boolean"
+            },
+            "done": {
+              "final": true
+            }
+          }
+        }
+      },
+      "expect": {
+        "ok": false,
+        "kind": "malformed",
+        "code": "UNKNOWN_FIELD",
+        "path": "stages.draft.aaaUnknown"
+      }
+    },
+    {
+      "id": "full-malformed-parent-unknown-before-child",
+      "input": {
+        "profile": "full",
+        "definition": {
+          "id": "regression-vector",
+          "version": 1,
+          "roles": [
+            "author"
+          ],
+          "initialStage": "draft",
+          "stages": {
+            "draft": {
+              "actions": {
+                "finish": {
+                  "to": "done",
+                  "aaaActionUnknown": 1
+                }
+              },
+              "zzzStageUnknown": true
+            },
+            "done": {
+              "final": true
+            }
+          }
+        }
+      },
+      "expect": {
+        "ok": false,
+        "kind": "malformed",
+        "code": "UNKNOWN_FIELD",
+        "path": "stages.draft.zzzStageUnknown"
+      }
+    },
+    {
+      "id": "full-version-max-safe-raw",
+      "inputJson": "{\"profile\":\"full\",\"definition\":{\"id\":\"raw-version\",\"version\":9007199254740991,\"roles\":[\"author\"],\"initialStage\":\"draft\",\"stages\":{\"draft\":{\"actions\":{\"finish\":{\"to\":\"done\"}}},\"done\":{\"final\":true}}}}",
+      "expect": {
+        "ok": true,
+        "profile": "full",
+        "canonical": "{\"id\":\"raw-version\",\"initialStage\":\"draft\",\"roles\":[\"author\"],\"stages\":{\"done\":{\"final\":true},\"draft\":{\"actions\":{\"finish\":{\"to\":\"done\"}}}},\"version\":9007199254740991}",
+        "hash": "sha256:d032fc79c66fa2a05d2285a9954764f6fa39cea827bc3c2e26ea7dd701d408fe"
+      }
+    },
+    {
+      "id": "full-version-unsafe-one-above-raw",
+      "inputJson": "{\"profile\":\"full\",\"definition\":{\"id\":\"raw-version\",\"version\":9007199254740992,\"roles\":[\"author\"],\"initialStage\":\"draft\",\"stages\":{\"draft\":{\"actions\":{\"finish\":{\"to\":\"done\"}}},\"done\":{\"final\":true}}}}",
+      "expect": {
+        "ok": false,
+        "kind": "malformed",
+        "code": "INVALID_DEFINITION",
+        "path": "version"
+      }
+    },
+    {
+      "id": "full-version-unsafe-odd-raw",
+      "inputJson": "{\"profile\":\"full\",\"definition\":{\"id\":\"raw-version\",\"version\":9007199254740993,\"roles\":[\"author\"],\"initialStage\":\"draft\",\"stages\":{\"draft\":{\"actions\":{\"finish\":{\"to\":\"done\"}}},\"done\":{\"final\":true}}}}",
+      "expect": {
+        "ok": false,
+        "kind": "malformed",
+        "code": "INVALID_DEFINITION",
+        "path": "version"
+      }
+    },
+    {
+      "id": "full-version-integral-decimal-raw",
+      "inputJson": "{\"profile\":\"full\",\"definition\":{\"id\":\"raw-version\",\"version\":1.0,\"roles\":[\"author\"],\"initialStage\":\"draft\",\"stages\":{\"draft\":{\"actions\":{\"finish\":{\"to\":\"done\"}}},\"done\":{\"final\":true}}}}",
+      "expect": {
+        "ok": true,
+        "profile": "full",
+        "canonical": "{\"id\":\"raw-version\",\"initialStage\":\"draft\",\"roles\":[\"author\"],\"stages\":{\"done\":{\"final\":true},\"draft\":{\"actions\":{\"finish\":{\"to\":\"done\"}}}},\"version\":1}",
+        "hash": "sha256:85051beabac27cac600c488a9bcc2126f9c369159a0477d7e528106d974d9352"
+      }
+    },
+    {
+      "id": "full-malformed-notify-item",
+      "input": {
+        "profile": "full",
+        "definition": {
+          "id": "regression-vector",
+          "version": 1,
+          "roles": [
+            "author"
+          ],
+          "initialStage": "draft",
+          "stages": {
+            "draft": {
+              "actions": {
+                "finish": {
+                  "to": "done",
+                  "notify": [
+                    1
+                  ]
+                }
+              }
+            },
+            "done": {
+              "final": true
+            }
+          }
+        }
+      },
+      "expect": {
+        "ok": false,
+        "kind": "malformed",
+        "code": "INVALID_DEFINITION",
+        "path": "stages.draft.actions.finish.notify.0"
+      }
+    },
+    {
+      "id": "reduced-malformed-notify-item",
+      "input": {
+        "profile": "reduced",
+        "definition": {
+          "id": "regression-vector",
+          "version": 1,
+          "roles": [
+            "author"
+          ],
+          "initialStage": "draft",
+          "stages": {
+            "draft": {
+              "actions": {
+                "finish": {
+                  "to": "done",
+                  "notify": [
+                    1
+                  ]
+                }
+              }
+            },
+            "done": {
+              "final": true
+            }
+          }
+        }
+      },
+      "expect": {
+        "ok": false,
+        "kind": "malformed",
+        "code": "INVALID_DEFINITION",
+        "path": "stages.draft.actions.finish.notify.0"
+      }
+    },
+    {
+      "id": "reduced-malformed-entry-number",
+      "input": {
+        "profile": "reduced",
+        "definition": {
+          "id": "regression-vector",
+          "version": 1,
+          "roles": [
+            "author"
+          ],
+          "initialStage": "draft",
+          "stages": {
+            "draft": {
+              "actions": {
+                "finish": {
+                  "to": "done"
+                }
+              },
+              "entry": 42
+            },
+            "done": {
+              "final": true
+            }
+          }
+        }
+      },
+      "expect": {
+        "ok": false,
+        "kind": "malformed",
+        "code": "INVALID_DEFINITION",
+        "path": "stages.draft.entry"
+      }
+    },
+    {
+      "id": "reduced-malformed-entry-unknown-field",
+      "input": {
+        "profile": "reduced",
+        "definition": {
+          "id": "regression-vector",
+          "version": 1,
+          "roles": [
+            "author"
+          ],
+          "initialStage": "draft",
+          "stages": {
+            "draft": {
+              "actions": {
+                "finish": {
+                  "to": "done"
+                }
+              },
+              "entry": [
+                {
+                  "kind": "system",
+                  "ref": "x",
+                  "typo": 1
+                }
+              ]
+            },
+            "done": {
+              "final": true
+            }
+          }
+        }
+      },
+      "expect": {
+        "ok": false,
+        "kind": "malformed",
+        "code": "UNKNOWN_FIELD",
+        "path": "stages.draft.entry.0.typo"
+      }
+    },
+    {
+      "id": "reduced-malformed-sla-typo",
+      "input": {
+        "profile": "reduced",
+        "definition": {
+          "id": "sla-typo",
+          "version": 1,
+          "roles": [
+            "author"
+          ],
+          "initialStage": "draft",
+          "stages": {
+            "draft": {
+              "actions": {
+                "submit": {
+                  "to": "review"
+                }
+              }
+            },
+            "review": {
+              "sla": {
+                "after": "1h",
+                "escalate": {
+                  "notif": "author"
+                }
+              },
+              "actions": {
+                "finish": {
+                  "to": "done"
+                }
+              }
+            },
+            "done": {
+              "final": true
+            }
+          }
+        }
+      },
+      "expect": {
+        "ok": false,
+        "kind": "malformed",
+        "code": "UNKNOWN_FIELD",
+        "path": "stages.review.sla.escalate.notif"
+      }
+    },
+    {
+      "id": "reduced-unsupported-empty-entry",
+      "input": {
+        "profile": "reduced",
+        "definition": {
+          "id": "regression-vector",
+          "version": 1,
+          "roles": [
+            "author"
+          ],
+          "initialStage": "draft",
+          "stages": {
+            "draft": {
+              "actions": {
+                "finish": {
+                  "to": "done"
+                }
+              },
+              "entry": []
+            },
+            "done": {
+              "final": true
+            }
+          }
+        }
+      },
+      "expect": {
+        "ok": false,
+        "kind": "unsupported",
+        "code": "UNSUPPORTED_PROFILE_FIELD",
+        "path": "stages.draft.entry"
+      }
+    }
+  ],
+  "wireEnvelopes": {
+    "state": {
+      "stage": "draft",
+      "status": "pending",
+      "pendingRole": null,
+      "tracks": {},
+      "legacyMarker": "keep"
+    },
+    "command": {
+      "action": "submit",
+      "actorId": "author-1",
+      "comment": "please review",
+      "payload": {
+        "note": "x",
+        "nested": {
+          "list": [
+            1,
+            null,
+            true
+          ],
+          "literal": {
+            "ref": "$.input.request"
+          }
+        }
+      },
+      "attachments": [
+        {
+          "url": "https://example.test/a",
+          "name": "a.txt"
+        }
+      ]
+    },
+    "payloadCanonical": "{\"nested\":{\"list\":[1,null,true],\"literal\":{\"ref\":\"$.input.request\"}},\"note\":\"x\"}",
+    "payloadHash": "sha256:f0b0551fc9b37a6b42f01e60b9c08bec7650cd79571fc6bd6e542eeb35b3020e"
+  }
+}

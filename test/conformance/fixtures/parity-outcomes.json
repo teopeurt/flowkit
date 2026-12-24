@@ -1,0 +1,6411 @@
+{
+ "format": "flowkit.parity-vector/v1",
+ "generatedFrom": "flowkit-hardening packages/temporal createFlowkitWorkflow (interpreter) + packages/core transition kernel, Temporal TestWorkflowEnvironment; per-scenario `durable` section through the kernel Continue-As-New resume path (E14)",
+ "resolveActionContext": {
+  "actorIdByCommand": {
+   "comment:unauthorized": "manager-1",
+   "action:approve": "manager-1"
+  },
+  "actorRoles": {
+   "manager-1": [
+    "manager"
+   ],
+   "employee-1": [
+    "employee"
+   ]
+  },
+  "actorOrganizationId": "org-1",
+  "wrongTenantOrganizationId": "org-2",
+  "wrongTenantComment": "wrong-tenant",
+  "facts": {
+   "commentAllowedUnlessComment": "blocked"
+  }
+ },
+ "activityOutputs": {
+  "systemPrefix": "system:",
+  "aiPrefix": "ai:",
+  "synthesize": {
+   "mergedCount": true
+  }
+ },
+ "scenarios": [
+  {
+   "id": "legacy-review-flow",
+   "definition": {
+    "id": "review-flow",
+    "initialStage": "draft",
+    "roles": [
+     "author",
+     "reviewer"
+    ],
+    "stages": {
+     "done": {
+      "final": true
+     },
+     "draft": {
+      "actions": {
+       "submit": {
+        "guards": [
+         "guardOpen"
+        ],
+        "kind": "human",
+        "policy": "allowSubmit",
+        "to": "review"
+       }
+      },
+      "pendingRole": "author"
+     },
+     "review": {
+      "actions": {
+       "approve": {
+        "guards": [
+         "guardClosed"
+        ],
+        "kind": "human",
+        "policy": "denyApprove",
+        "to": "done"
+       },
+       "return": {
+        "kind": "human",
+        "policy": "allowReturn",
+        "to": "draft"
+       }
+      },
+      "pendingRole": "reviewer"
+     }
+    },
+    "version": 1
+   },
+   "subject": {
+    "id": "parity-1",
+    "organizationId": "org-1"
+   },
+   "registries": {
+    "policies": {
+     "allowSubmit": true,
+     "allowReturn": true,
+     "denyApprove": false
+    },
+    "guards": {
+     "guardOpen": {
+      "factsEquals": [
+       "commentAllowed",
+       true
+      ]
+     },
+     "guardClosed": false
+    }
+   },
+   "orchestrationConfig": null,
+   "ops": [
+    {
+     "op": "apply",
+     "updateId": "op-submit",
+     "action": "submit",
+     "comment": "ok"
+    },
+    {
+     "op": "apply",
+     "updateId": "op-return",
+     "action": "return",
+     "comment": "ok"
+    },
+    {
+     "op": "apply",
+     "updateId": "op-submit-2",
+     "action": "submit",
+     "comment": "blocked"
+    },
+    {
+     "op": "apply",
+     "updateId": "op-submit-3",
+     "action": "submit",
+     "comment": "ok"
+    },
+    {
+     "op": "apply",
+     "updateId": "op-approve",
+     "action": "approve",
+     "comment": "unauthorized"
+    },
+    {
+     "op": "apply",
+     "updateId": "op-cancel",
+     "action": "cancel"
+    }
+   ],
+   "events": [
+    {
+     "t": "command_resolved",
+     "origin": "human"
+    },
+    {
+     "t": "transition",
+     "operationId": "op-submit",
+     "origin": "human",
+     "sequence": 1,
+     "command": {
+      "action": "submit",
+      "actorId": "employee-1"
+     },
+     "previousState": {
+      "stage": "draft",
+      "status": "pending",
+      "pendingRole": "author",
+      "tracks": {}
+     },
+     "nextState": {
+      "stage": "review",
+      "status": "pending",
+      "pendingRole": "reviewer",
+      "tracks": {}
+     },
+     "transition": {
+      "action": "submit",
+      "fromStage": "draft",
+      "nextStage": "review",
+      "status": "pending",
+      "pendingRole": "reviewer",
+      "trackUpdates": {}
+     },
+     "notifications": []
+    },
+    {
+     "t": "applied",
+     "updateId": "op-submit",
+     "view": {
+      "state": {
+       "stage": "review",
+       "status": "pending",
+       "pendingRole": "reviewer",
+       "tracks": {}
+      },
+      "sequence": 1,
+      "completed": false,
+      "nextActions": [
+       "approve",
+       "return"
+      ],
+      "slaArmed": false,
+      "stepResults": {}
+     }
+    },
+    {
+     "t": "command_resolved",
+     "origin": "human"
+    },
+    {
+     "t": "transition",
+     "operationId": "op-return",
+     "origin": "human",
+     "sequence": 2,
+     "command": {
+      "action": "return",
+      "actorId": "employee-1"
+     },
+     "previousState": {
+      "stage": "review",
+      "status": "pending",
+      "pendingRole": "reviewer",
+      "tracks": {}
+     },
+     "nextState": {
+      "stage": "draft",
+      "status": "pending",
+      "pendingRole": "author",
+      "tracks": {}
+     },
+     "transition": {
+      "action": "return",
+      "fromStage": "review",
+      "nextStage": "draft",
+      "status": "pending",
+      "pendingRole": "author",
+      "trackUpdates": {}
+     },
+     "notifications": []
+    },
+    {
+     "t": "applied",
+     "updateId": "op-return",
+     "view": {
+      "state": {
+       "stage": "draft",
+       "status": "pending",
+       "pendingRole": "author",
+       "tracks": {}
+      },
+      "sequence": 2,
+      "completed": false,
+      "nextActions": [
+       "submit"
+      ],
+      "slaArmed": false,
+      "stepResults": {}
+     }
+    },
+    {
+     "t": "command_resolved",
+     "origin": "human"
+    },
+    {
+     "t": "rejected",
+     "updateId": "op-submit-2",
+     "action": "submit",
+     "message": "Guard \"guardOpen\" rejected action \"submit\"."
+    },
+    {
+     "t": "command_resolved",
+     "origin": "human"
+    },
+    {
+     "t": "transition",
+     "operationId": "op-submit-3",
+     "origin": "human",
+     "sequence": 3,
+     "command": {
+      "action": "submit",
+      "actorId": "employee-1"
+     },
+     "previousState": {
+      "stage": "draft",
+      "status": "pending",
+      "pendingRole": "author",
+      "tracks": {}
+     },
+     "nextState": {
+      "stage": "review",
+      "status": "pending",
+      "pendingRole": "reviewer",
+      "tracks": {}
+     },
+     "transition": {
+      "action": "submit",
+      "fromStage": "draft",
+      "nextStage": "review",
+      "status": "pending",
+      "pendingRole": "reviewer",
+      "trackUpdates": {}
+     },
+     "notifications": []
+    },
+    {
+     "t": "applied",
+     "updateId": "op-submit-3",
+     "view": {
+      "state": {
+       "stage": "review",
+       "status": "pending",
+       "pendingRole": "reviewer",
+       "tracks": {}
+      },
+      "sequence": 3,
+      "completed": false,
+      "nextActions": [
+       "approve",
+       "return"
+      ],
+      "slaArmed": false,
+      "stepResults": {}
+     }
+    },
+    {
+     "t": "command_resolved",
+     "origin": "human"
+    },
+    {
+     "t": "rejected",
+     "updateId": "op-approve",
+     "action": "approve",
+     "message": "Authorization policy \"denyApprove\" rejected action \"approve\"."
+    },
+    {
+     "t": "rejected",
+     "updateId": "op-cancel",
+     "action": "cancel",
+     "message": "Action \"cancel\" is not a valid human action from stage \"review\"."
+    },
+    {
+     "t": "cancelled",
+     "id": "legacy-review-flow"
+    },
+    {
+     "t": "final_view",
+     "view": {
+      "state": {
+       "stage": "review",
+       "status": "pending",
+       "pendingRole": "reviewer",
+       "tracks": {}
+      },
+      "sequence": 3,
+      "completed": false,
+      "nextActions": [
+       "approve",
+       "return"
+      ],
+      "slaArmed": false,
+      "stepResults": {}
+     }
+    }
+   ],
+   "intents": [],
+   "orchestration": {
+    "planCalls": 0,
+    "started": [],
+    "synthesized": []
+   },
+   "durable": {
+    "resumed": true,
+    "events": [
+     {
+      "t": "command_resolved",
+      "origin": "human"
+     },
+     {
+      "t": "transition",
+      "operationId": "op-submit",
+      "origin": "human",
+      "sequence": 1,
+      "command": {
+       "action": "submit",
+       "actorId": "employee-1"
+      },
+      "previousState": {
+       "stage": "draft",
+       "status": "pending",
+       "pendingRole": "author",
+       "tracks": {}
+      },
+      "nextState": {
+       "stage": "review",
+       "status": "pending",
+       "pendingRole": "reviewer",
+       "tracks": {}
+      },
+      "transition": {
+       "action": "submit",
+       "fromStage": "draft",
+       "nextStage": "review",
+       "status": "pending",
+       "pendingRole": "reviewer",
+       "trackUpdates": {}
+      },
+      "notifications": []
+     },
+     {
+      "t": "applied",
+      "updateId": "op-submit",
+      "view": {
+       "state": {
+        "stage": "review",
+        "status": "pending",
+        "pendingRole": "reviewer",
+        "tracks": {}
+       },
+       "sequence": 1,
+       "completed": false,
+       "nextActions": [
+        "approve",
+        "return"
+       ],
+       "slaArmed": false,
+       "stepResults": {}
+      }
+     },
+     {
+      "t": "command_resolved",
+      "origin": "human"
+     },
+     {
+      "t": "transition",
+      "operationId": "op-return",
+      "origin": "human",
+      "sequence": 2,
+      "command": {
+       "action": "return",
+       "actorId": "employee-1"
+      },
+      "previousState": {
+       "stage": "review",
+       "status": "pending",
+       "pendingRole": "reviewer",
+       "tracks": {}
+      },
+      "nextState": {
+       "stage": "draft",
+       "status": "pending",
+       "pendingRole": "author",
+       "tracks": {}
+      },
+      "transition": {
+       "action": "return",
+       "fromStage": "review",
+       "nextStage": "draft",
+       "status": "pending",
+       "pendingRole": "author",
+       "trackUpdates": {}
+      },
+      "notifications": []
+     },
+     {
+      "t": "applied",
+      "updateId": "op-return",
+      "view": {
+       "state": {
+        "stage": "draft",
+        "status": "pending",
+        "pendingRole": "author",
+        "tracks": {}
+       },
+       "sequence": 2,
+       "completed": false,
+       "nextActions": [
+        "submit"
+       ],
+       "slaArmed": false,
+       "stepResults": {}
+      }
+     },
+     {
+      "t": "command_resolved",
+      "origin": "human"
+     },
+     {
+      "t": "rejected",
+      "updateId": "op-submit-2",
+      "action": "submit",
+      "message": "Guard \"guardOpen\" rejected action \"submit\"."
+     },
+     {
+      "t": "command_resolved",
+      "origin": "human"
+     },
+     {
+      "t": "transition",
+      "operationId": "op-submit-3",
+      "origin": "human",
+      "sequence": 3,
+      "command": {
+       "action": "submit",
+       "actorId": "employee-1"
+      },
+      "previousState": {
+       "stage": "draft",
+       "status": "pending",
+       "pendingRole": "author",
+       "tracks": {}
+      },
+      "nextState": {
+       "stage": "review",
+       "status": "pending",
+       "pendingRole": "reviewer",
+       "tracks": {}
+      },
+      "transition": {
+       "action": "submit",
+       "fromStage": "draft",
+       "nextStage": "review",
+       "status": "pending",
+       "pendingRole": "reviewer",
+       "trackUpdates": {}
+      },
+      "notifications": []
+     },
+     {
+      "t": "applied",
+      "updateId": "op-submit-3",
+      "view": {
+       "state": {
+        "stage": "review",
+        "status": "pending",
+        "pendingRole": "reviewer",
+        "tracks": {}
+       },
+       "sequence": 3,
+       "completed": false,
+       "nextActions": [
+        "approve",
+        "return"
+       ],
+       "slaArmed": false,
+       "stepResults": {}
+      }
+     },
+     {
+      "t": "command_resolved",
+      "origin": "human"
+     },
+     {
+      "t": "rejected",
+      "updateId": "op-approve",
+      "action": "approve",
+      "message": "Authorization policy \"denyApprove\" rejected action \"approve\"."
+     },
+     {
+      "t": "rejected",
+      "updateId": "op-cancel",
+      "action": "cancel",
+      "message": "Action \"cancel\" is not a valid human action from stage \"review\"."
+     },
+     {
+      "t": "cancelled",
+      "id": "legacy-review-flow"
+     },
+     {
+      "t": "final_view",
+      "view": {
+       "state": {
+        "stage": "review",
+        "status": "pending",
+        "pendingRole": "reviewer",
+        "tracks": {}
+       },
+       "sequence": 3,
+       "completed": false,
+       "nextActions": [
+        "approve",
+        "return"
+       ],
+       "slaArmed": false,
+       "stepResults": {}
+      }
+     }
+    ],
+    "orchestration": {
+     "planCalls": 0,
+     "started": [],
+     "synthesized": []
+    }
+   }
+  },
+  {
+   "id": "profile-entry-sla",
+   "definition": {
+    "actions": {
+     "escalate": {
+      "kind": "system",
+      "notify": {
+       "channels": [
+        "email"
+       ],
+       "template": "escalated",
+       "to": [
+        "supervisor"
+       ]
+      },
+      "status": "escalated",
+      "to": "review"
+     }
+    },
+    "id": "profile-entry-sla",
+    "initialStage": "draft",
+    "initialStatus": "pending",
+    "roles": [
+     "author",
+     "reviewer",
+     "supervisor"
+    ],
+    "stages": {
+     "draft": {
+      "actions": {
+       "submit": {
+        "guards": [
+         "hasContent"
+        ],
+        "kind": "human",
+        "notify": [
+         {
+          "channels": [
+           "email"
+          ],
+          "template": "reviewRequested",
+          "to": [
+           "reviewer"
+          ]
+         }
+        ],
+        "pendingRole": "reviewer",
+        "policy": "authorOnly",
+        "status": "submitted",
+        "to": "review",
+        "tracks": {
+         "visibility": "private"
+        }
+       }
+      },
+      "entry": [
+       {
+        "kind": "system",
+        "ref": "prepareDraft"
+       },
+       {
+        "decide": "approveRule",
+        "gate": "auto",
+        "kind": "ai",
+        "ref": "reviewDraft"
+       },
+       {
+        "kind": "rule",
+        "ref": "classifyRule"
+       },
+       {
+        "gate": "human",
+        "kind": "orchestrate",
+        "ref": "fanOut"
+       }
+      ],
+      "entryNotify": {
+       "channels": [
+        "email"
+       ],
+       "template": "stageEntered",
+       "to": [
+        "author"
+       ]
+      },
+      "pendingRole": "author",
+      "steady": true
+     },
+     "published": {
+      "final": true
+     },
+     "review": {
+      "actions": {
+       "publish": {
+        "kind": "system",
+        "notify": {
+         "channels": [
+          "email"
+         ],
+         "template": "published"
+        },
+        "status": "approved",
+        "to": "published",
+        "tracks": {
+         "visibility": "public"
+        }
+       }
+      },
+      "pendingRole": "reviewer",
+      "sla": {
+       "after": "72h",
+       "escalate": {
+        "action": "publish",
+        "notify": "supervisor"
+       }
+      }
+     }
+    },
+    "tracks": {
+     "visibility": {
+      "initial": "private",
+      "values": [
+       "private",
+       "public"
+      ]
+     }
+    },
+    "version": 1
+   },
+   "subject": {
+    "id": "parity-1",
+    "organizationId": "org-1"
+   },
+   "registries": {
+    "policies": {
+     "authorOnly": {
+      "rolesInclude": "employee"
+     }
+    },
+    "guards": {
+     "hasContent": {
+      "factsEquals": [
+       "commentAllowed",
+       true
+      ]
+     }
+    },
+    "rules": {
+     "approveRule": {
+      "actions": [
+       "submit",
+       "publish"
+      ]
+     },
+     "classifyRule": {
+      "actions": [
+       "submit",
+       "publish"
+      ]
+     }
+    },
+    "orchestrators": {
+     "fanOut": {
+      "agents": [
+       "coder",
+       "tester"
+      ],
+      "maxTasks": 3,
+      "maxConcurrency": 2
+     }
+    }
+   },
+   "orchestrationConfig": {
+    "plan": [
+     {
+      "id": "t1",
+      "agent": "coder",
+      "input": {
+       "n": 1
+      }
+     },
+     {
+      "id": "t2",
+      "agent": "tester",
+      "input": {
+       "n": 2
+      }
+     }
+    ],
+    "taskMs": {
+     "t1": 30,
+     "t2": 30
+    }
+   },
+   "ops": [
+    {
+     "op": "wait_planned",
+     "key": "0:3"
+    },
+    {
+     "op": "tick_orchestrations",
+     "label": "initial"
+    },
+    {
+     "op": "apply",
+     "updateId": "op-submit",
+     "action": "submit",
+     "comment": "ok"
+    }
+   ],
+   "events": [
+    {
+     "t": "system_step",
+     "entryEpoch": 0,
+     "stepIndex": 0,
+     "ref": "prepareDraft"
+    },
+    {
+     "t": "ai_step",
+     "entryEpoch": 0,
+     "stepIndex": 1,
+     "ref": "reviewDraft"
+    },
+    {
+     "t": "command_resolved",
+     "origin": "human"
+    },
+    {
+     "t": "transition",
+     "operationId": "op-submit",
+     "origin": "human",
+     "sequence": 1,
+     "command": {
+      "action": "submit",
+      "actorId": "employee-1"
+     },
+     "previousState": {
+      "stage": "draft",
+      "status": "pending",
+      "pendingRole": "author",
+      "tracks": {
+       "visibility": "private"
+      }
+     },
+     "nextState": {
+      "stage": "review",
+      "status": "submitted",
+      "pendingRole": "reviewer",
+      "tracks": {
+       "visibility": "private"
+      }
+     },
+     "transition": {
+      "action": "submit",
+      "fromStage": "draft",
+      "nextStage": "review",
+      "status": "submitted",
+      "pendingRole": "reviewer",
+      "trackUpdates": {
+       "visibility": "private"
+      }
+     },
+     "notifications": [
+      {
+       "channels": [
+        "email"
+       ],
+       "template": "reviewRequested",
+       "to": [
+        "reviewer"
+       ]
+      }
+     ]
+    },
+    {
+     "t": "stage_ready",
+     "entryEpoch": 1,
+     "slaMs": 259200000
+    },
+    {
+     "t": "applied",
+     "updateId": "op-submit",
+     "view": {
+      "state": {
+       "stage": "review",
+       "status": "submitted",
+       "pendingRole": "reviewer",
+       "tracks": {
+        "visibility": "private"
+       }
+      },
+      "sequence": 1,
+      "completed": false,
+      "nextActions": [
+       "publish",
+       "escalate"
+      ],
+      "slaArmed": true,
+      "stepResults": {
+       "0:0": {
+        "ref": "prepareDraft",
+        "kind": "system",
+        "status": "completed",
+        "entryEpoch": 0,
+        "output": "system:prepareDraft"
+       },
+       "0:1": {
+        "ref": "reviewDraft",
+        "kind": "ai",
+        "status": "completed",
+        "entryEpoch": 0,
+        "output": "ai:reviewDraft",
+        "gateDecision": {
+         "outcome": "human"
+        }
+       },
+       "0:3": {
+        "ref": "fanOut",
+        "kind": "orchestrate",
+        "status": "completed",
+        "entryEpoch": 0,
+        "tasks": [
+         {
+          "id": "t1",
+          "agent": "coder",
+          "status": "completed"
+         },
+         {
+          "id": "t2",
+          "agent": "tester",
+          "status": "completed"
+         }
+        ],
+        "output": {
+         "merged": 2
+        }
+       }
+      }
+     }
+    },
+    {
+     "t": "cancelled",
+     "id": "profile-entry-sla"
+    },
+    {
+     "t": "final_view",
+     "view": {
+      "state": {
+       "stage": "review",
+       "status": "submitted",
+       "pendingRole": "reviewer",
+       "tracks": {
+        "visibility": "private"
+       }
+      },
+      "sequence": 1,
+      "completed": false,
+      "nextActions": [
+       "publish",
+       "escalate"
+      ],
+      "slaArmed": true,
+      "stepResults": {
+       "0:0": {
+        "ref": "prepareDraft",
+        "kind": "system",
+        "status": "completed",
+        "entryEpoch": 0,
+        "output": "system:prepareDraft"
+       },
+       "0:1": {
+        "ref": "reviewDraft",
+        "kind": "ai",
+        "status": "completed",
+        "entryEpoch": 0,
+        "output": "ai:reviewDraft",
+        "gateDecision": {
+         "outcome": "human"
+        }
+       },
+       "0:3": {
+        "ref": "fanOut",
+        "kind": "orchestrate",
+        "status": "completed",
+        "entryEpoch": 0,
+        "tasks": [
+         {
+          "id": "t1",
+          "agent": "coder",
+          "status": "completed"
+         },
+         {
+          "id": "t2",
+          "agent": "tester",
+          "status": "completed"
+         }
+        ],
+        "output": {
+         "merged": 2
+        }
+       }
+      }
+     }
+    }
+   ],
+   "intents": [],
+   "orchestration": {
+    "planCalls": 1,
+    "started": [
+     "t1",
+     "t2"
+    ],
+    "synthesized": [
+     [
+      {
+       "id": "t1",
+       "status": "completed"
+      },
+      {
+       "id": "t2",
+       "status": "completed"
+      }
+     ]
+    ]
+   },
+   "durable": {
+    "resumed": true,
+    "events": [
+     {
+      "t": "system_step",
+      "entryEpoch": 0,
+      "stepIndex": 0,
+      "ref": "prepareDraft"
+     },
+     {
+      "t": "ai_step",
+      "entryEpoch": 0,
+      "stepIndex": 1,
+      "ref": "reviewDraft"
+     },
+     {
+      "t": "command_resolved",
+      "origin": "human"
+     },
+     {
+      "t": "transition",
+      "operationId": "op-submit",
+      "origin": "human",
+      "sequence": 1,
+      "command": {
+       "action": "submit",
+       "actorId": "employee-1"
+      },
+      "previousState": {
+       "stage": "draft",
+       "status": "pending",
+       "pendingRole": "author",
+       "tracks": {
+        "visibility": "private"
+       }
+      },
+      "nextState": {
+       "stage": "review",
+       "status": "submitted",
+       "pendingRole": "reviewer",
+       "tracks": {
+        "visibility": "private"
+       }
+      },
+      "transition": {
+       "action": "submit",
+       "fromStage": "draft",
+       "nextStage": "review",
+       "status": "submitted",
+       "pendingRole": "reviewer",
+       "trackUpdates": {
+        "visibility": "private"
+       }
+      },
+      "notifications": [
+       {
+        "channels": [
+         "email"
+        ],
+        "template": "reviewRequested",
+        "to": [
+         "reviewer"
+        ]
+       }
+      ]
+     },
+     {
+      "t": "stage_ready",
+      "entryEpoch": 1,
+      "slaMs": 259200000
+     },
+     {
+      "t": "applied",
+      "updateId": "op-submit",
+      "view": {
+       "state": {
+        "stage": "review",
+        "status": "submitted",
+        "pendingRole": "reviewer",
+        "tracks": {
+         "visibility": "private"
+        }
+       },
+       "sequence": 1,
+       "completed": false,
+       "nextActions": [
+        "publish",
+        "escalate"
+       ],
+       "slaArmed": true,
+       "stepResults": {
+        "0:0": {
+         "ref": "prepareDraft",
+         "kind": "system",
+         "status": "completed",
+         "entryEpoch": 0,
+         "output": "system:prepareDraft"
+        },
+        "0:1": {
+         "ref": "reviewDraft",
+         "kind": "ai",
+         "status": "completed",
+         "entryEpoch": 0,
+         "output": "ai:reviewDraft",
+         "gateDecision": {
+          "outcome": "human"
+         }
+        },
+        "0:3": {
+         "ref": "fanOut",
+         "kind": "orchestrate",
+         "status": "completed",
+         "entryEpoch": 0,
+         "tasks": [
+          {
+           "id": "t1",
+           "agent": "coder",
+           "status": "completed"
+          },
+          {
+           "id": "t2",
+           "agent": "tester",
+           "status": "completed"
+          }
+         ],
+         "output": {
+          "merged": 2
+         }
+        }
+       }
+      }
+     },
+     {
+      "t": "cancelled",
+      "id": "profile-entry-sla"
+     },
+     {
+      "t": "final_view",
+      "view": {
+       "state": {
+        "stage": "review",
+        "status": "submitted",
+        "pendingRole": "reviewer",
+        "tracks": {
+         "visibility": "private"
+        }
+       },
+       "sequence": 1,
+       "completed": false,
+       "nextActions": [
+        "publish",
+        "escalate"
+       ],
+       "slaArmed": true,
+       "stepResults": {
+        "0:0": {
+         "ref": "prepareDraft",
+         "kind": "system",
+         "status": "completed",
+         "entryEpoch": 0,
+         "output": "system:prepareDraft"
+        },
+        "0:1": {
+         "ref": "reviewDraft",
+         "kind": "ai",
+         "status": "completed",
+         "entryEpoch": 0,
+         "output": "ai:reviewDraft",
+         "gateDecision": {
+          "outcome": "human"
+         }
+        },
+        "0:3": {
+         "ref": "fanOut",
+         "kind": "orchestrate",
+         "status": "completed",
+         "entryEpoch": 0,
+         "tasks": [
+          {
+           "id": "t1",
+           "agent": "coder",
+           "status": "completed"
+          },
+          {
+           "id": "t2",
+           "agent": "tester",
+           "status": "completed"
+          }
+         ],
+         "output": {
+          "merged": 2
+         }
+        }
+       }
+      }
+     }
+    ],
+    "orchestration": {
+     "planCalls": 1,
+     "started": [
+      "t1",
+      "t2"
+     ],
+     "synthesized": [
+      [
+       {
+        "id": "t1",
+        "status": "completed"
+       },
+       {
+        "id": "t2",
+        "status": "completed"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "id": "entry-guard-denied",
+   "definition": {
+    "id": "entry-flow",
+    "initialStage": "draft",
+    "roles": [
+     "employee"
+    ],
+    "stages": {
+     "approved": {
+      "final": true
+     },
+     "draft": {
+      "actions": {
+       "auto": {
+        "guards": [
+         "autoAllowed"
+        ],
+        "kind": "system",
+        "to": "approved"
+       },
+       "self": {
+        "guards": [
+         "commentAllowed"
+        ],
+        "policy": "employeeOnly",
+        "to": "approved"
+       }
+      },
+      "entry": [
+       {
+        "kind": "system",
+        "ref": "prepare"
+       },
+       {
+        "kind": "system",
+        "ref": "notify"
+       },
+       {
+        "gate": "human",
+        "kind": "ai",
+        "ref": "summarize"
+       },
+       {
+        "kind": "rule",
+        "ref": "auto"
+       }
+      ],
+      "pendingRole": "employee"
+     }
+    },
+    "version": 1
+   },
+   "subject": {
+    "id": "parity-1",
+    "organizationId": "org-1"
+   },
+   "registries": {
+    "policies": {
+     "employeeOnly": {
+      "rolesInclude": "employee"
+     }
+    },
+    "guards": {
+     "commentAllowed": {
+      "factsEquals": [
+       "commentAllowed",
+       true
+      ]
+     },
+     "autoAllowed": true
+    },
+    "rules": {
+     "auto": {
+      "actions": [
+       "auto"
+      ]
+     }
+    }
+   },
+   "orchestrationConfig": null,
+   "ops": [
+    {
+     "op": "apply",
+     "updateId": "op-self-blocked",
+     "action": "self",
+     "comment": "blocked"
+    },
+    {
+     "op": "apply",
+     "updateId": "op-self-ok",
+     "action": "self",
+     "comment": "ok"
+    }
+   ],
+   "events": [
+    {
+     "t": "system_step",
+     "entryEpoch": 0,
+     "stepIndex": 0,
+     "ref": "prepare"
+    },
+    {
+     "t": "system_step",
+     "entryEpoch": 0,
+     "stepIndex": 1,
+     "ref": "notify"
+    },
+    {
+     "t": "ai_step",
+     "entryEpoch": 0,
+     "stepIndex": 2,
+     "ref": "summarize"
+    },
+    {
+     "t": "command_resolved",
+     "origin": "human"
+    },
+    {
+     "t": "rejected",
+     "updateId": "op-self-blocked",
+     "action": "self",
+     "message": "Guard \"commentAllowed\" rejected action \"self\"."
+    },
+    {
+     "t": "command_resolved",
+     "origin": "human"
+    },
+    {
+     "t": "transition",
+     "operationId": "op-self-ok",
+     "origin": "human",
+     "sequence": 1,
+     "command": {
+      "action": "self",
+      "actorId": "employee-1"
+     },
+     "previousState": {
+      "stage": "draft",
+      "status": "pending",
+      "pendingRole": "employee",
+      "tracks": {}
+     },
+     "nextState": {
+      "stage": "approved",
+      "status": "pending",
+      "pendingRole": null,
+      "tracks": {}
+     },
+     "transition": {
+      "action": "self",
+      "fromStage": "draft",
+      "nextStage": "approved",
+      "status": "pending",
+      "pendingRole": null,
+      "trackUpdates": {}
+     },
+     "notifications": []
+    },
+    {
+     "t": "applied",
+     "updateId": "op-self-ok",
+     "view": {
+      "state": {
+       "stage": "approved",
+       "status": "pending",
+       "pendingRole": null,
+       "tracks": {}
+      },
+      "sequence": 1,
+      "completed": true,
+      "nextActions": [],
+      "slaArmed": false,
+      "stepResults": {
+       "0:0": {
+        "ref": "prepare",
+        "kind": "system",
+        "status": "completed",
+        "entryEpoch": 0,
+        "output": "system:prepare"
+       },
+       "0:1": {
+        "ref": "notify",
+        "kind": "system",
+        "status": "completed",
+        "entryEpoch": 0,
+        "output": "system:notify"
+       },
+       "0:2": {
+        "ref": "summarize",
+        "kind": "ai",
+        "status": "completed",
+        "entryEpoch": 0,
+        "output": "ai:summarize"
+       }
+      }
+     }
+    },
+    {
+     "t": "completed",
+     "id": "entry-guard-denied"
+    },
+    {
+     "t": "final_view",
+     "view": {
+      "state": {
+       "stage": "approved",
+       "status": "pending",
+       "pendingRole": null,
+       "tracks": {}
+      },
+      "sequence": 1,
+      "completed": true,
+      "nextActions": [],
+      "slaArmed": false,
+      "stepResults": {
+       "0:0": {
+        "ref": "prepare",
+        "kind": "system",
+        "status": "completed",
+        "entryEpoch": 0,
+        "output": "system:prepare"
+       },
+       "0:1": {
+        "ref": "notify",
+        "kind": "system",
+        "status": "completed",
+        "entryEpoch": 0,
+        "output": "system:notify"
+       },
+       "0:2": {
+        "ref": "summarize",
+        "kind": "ai",
+        "status": "completed",
+        "entryEpoch": 0,
+        "output": "ai:summarize"
+       }
+      }
+     }
+    }
+   ],
+   "intents": [],
+   "orchestration": {
+    "planCalls": 0,
+    "started": [],
+    "synthesized": []
+   },
+   "durable": {
+    "resumed": true,
+    "events": [
+     {
+      "t": "system_step",
+      "entryEpoch": 0,
+      "stepIndex": 0,
+      "ref": "prepare"
+     },
+     {
+      "t": "system_step",
+      "entryEpoch": 0,
+      "stepIndex": 1,
+      "ref": "notify"
+     },
+     {
+      "t": "ai_step",
+      "entryEpoch": 0,
+      "stepIndex": 2,
+      "ref": "summarize"
+     },
+     {
+      "t": "command_resolved",
+      "origin": "human"
+     },
+     {
+      "t": "rejected",
+      "updateId": "op-self-blocked",
+      "action": "self",
+      "message": "Guard \"commentAllowed\" rejected action \"self\"."
+     },
+     {
+      "t": "command_resolved",
+      "origin": "human"
+     },
+     {
+      "t": "transition",
+      "operationId": "op-self-ok",
+      "origin": "human",
+      "sequence": 1,
+      "command": {
+       "action": "self",
+       "actorId": "employee-1"
+      },
+      "previousState": {
+       "stage": "draft",
+       "status": "pending",
+       "pendingRole": "employee",
+       "tracks": {}
+      },
+      "nextState": {
+       "stage": "approved",
+       "status": "pending",
+       "pendingRole": null,
+       "tracks": {}
+      },
+      "transition": {
+       "action": "self",
+       "fromStage": "draft",
+       "nextStage": "approved",
+       "status": "pending",
+       "pendingRole": null,
+       "trackUpdates": {}
+      },
+      "notifications": []
+     },
+     {
+      "t": "applied",
+      "updateId": "op-self-ok",
+      "view": {
+       "state": {
+        "stage": "approved",
+        "status": "pending",
+        "pendingRole": null,
+        "tracks": {}
+       },
+       "sequence": 1,
+       "completed": true,
+       "nextActions": [],
+       "slaArmed": false,
+       "stepResults": {
+        "0:0": {
+         "ref": "prepare",
+         "kind": "system",
+         "status": "completed",
+         "entryEpoch": 0,
+         "output": "system:prepare"
+        },
+        "0:1": {
+         "ref": "notify",
+         "kind": "system",
+         "status": "completed",
+         "entryEpoch": 0,
+         "output": "system:notify"
+        },
+        "0:2": {
+         "ref": "summarize",
+         "kind": "ai",
+         "status": "completed",
+         "entryEpoch": 0,
+         "output": "ai:summarize"
+        }
+       }
+      }
+     },
+     {
+      "t": "completed",
+      "id": "entry-guard-denied"
+     },
+     {
+      "t": "final_view",
+      "view": {
+       "state": {
+        "stage": "approved",
+        "status": "pending",
+        "pendingRole": null,
+        "tracks": {}
+       },
+       "sequence": 1,
+       "completed": true,
+       "nextActions": [],
+       "slaArmed": false,
+       "stepResults": {
+        "0:0": {
+         "ref": "prepare",
+         "kind": "system",
+         "status": "completed",
+         "entryEpoch": 0,
+         "output": "system:prepare"
+        },
+        "0:1": {
+         "ref": "notify",
+         "kind": "system",
+         "status": "completed",
+         "entryEpoch": 0,
+         "output": "system:notify"
+        },
+        "0:2": {
+         "ref": "summarize",
+         "kind": "ai",
+         "status": "completed",
+         "entryEpoch": 0,
+         "output": "ai:summarize"
+        }
+       }
+      }
+     }
+    ],
+    "orchestration": {
+     "planCalls": 0,
+     "started": [],
+     "synthesized": []
+    }
+   }
+  },
+  {
+   "id": "entry-rule-release",
+   "definition": {
+    "id": "entry-flow",
+    "initialStage": "draft",
+    "roles": [
+     "employee"
+    ],
+    "stages": {
+     "approved": {
+      "final": true
+     },
+     "draft": {
+      "actions": {
+       "auto": {
+        "guards": [
+         "autoAllowed"
+        ],
+        "kind": "system",
+        "to": "approved"
+       },
+       "self": {
+        "guards": [
+         "commentAllowed"
+        ],
+        "policy": "employeeOnly",
+        "to": "approved"
+       }
+      },
+      "entry": [
+       {
+        "kind": "system",
+        "ref": "prepare"
+       },
+       {
+        "kind": "system",
+        "ref": "notify"
+       },
+       {
+        "gate": "human",
+        "kind": "ai",
+        "ref": "summarize"
+       },
+       {
+        "kind": "rule",
+        "ref": "auto"
+       }
+      ],
+      "pendingRole": "employee"
+     }
+    },
+    "version": 1
+   },
+   "subject": {
+    "id": "parity-1",
+    "organizationId": "org-1"
+   },
+   "registries": {
+    "policies": {
+     "employeeOnly": {
+      "rolesInclude": "employee"
+     }
+    },
+    "guards": {
+     "commentAllowed": {
+      "factsEquals": [
+       "commentAllowed",
+       true
+      ]
+     },
+     "autoAllowed": true
+    },
+    "rules": {
+     "auto": {
+      "actions": [
+       "auto"
+      ],
+      "return": "auto"
+     }
+    }
+   },
+   "orchestrationConfig": null,
+   "ops": [],
+   "events": [
+    {
+     "t": "system_step",
+     "entryEpoch": 0,
+     "stepIndex": 0,
+     "ref": "prepare"
+    },
+    {
+     "t": "system_step",
+     "entryEpoch": 0,
+     "stepIndex": 1,
+     "ref": "notify"
+    },
+    {
+     "t": "ai_step",
+     "entryEpoch": 0,
+     "stepIndex": 2,
+     "ref": "summarize"
+    },
+    {
+     "t": "command_resolved",
+     "origin": "rule",
+     "actorId": "system"
+    },
+    {
+     "t": "transition",
+     "operationId": "rule:0:3",
+     "origin": "rule",
+     "sequence": 1,
+     "command": {
+      "action": "auto",
+      "actorId": "system"
+     },
+     "previousState": {
+      "stage": "draft",
+      "status": "pending",
+      "pendingRole": "employee",
+      "tracks": {}
+     },
+     "nextState": {
+      "stage": "approved",
+      "status": "pending",
+      "pendingRole": null,
+      "tracks": {}
+     },
+     "transition": {
+      "action": "auto",
+      "fromStage": "draft",
+      "nextStage": "approved",
+      "status": "pending",
+      "pendingRole": null,
+      "trackUpdates": {}
+     },
+     "notifications": []
+    },
+    {
+     "t": "completed",
+     "id": "entry-rule-release"
+    },
+    {
+     "t": "final_view",
+     "view": {
+      "state": {
+       "stage": "approved",
+       "status": "pending",
+       "pendingRole": null,
+       "tracks": {}
+      },
+      "sequence": 1,
+      "completed": true,
+      "nextActions": [],
+      "slaArmed": false,
+      "stepResults": {
+       "0:0": {
+        "ref": "prepare",
+        "kind": "system",
+        "status": "completed",
+        "entryEpoch": 0,
+        "output": "system:prepare"
+       },
+       "0:1": {
+        "ref": "notify",
+        "kind": "system",
+        "status": "completed",
+        "entryEpoch": 0,
+        "output": "system:notify"
+       },
+       "0:2": {
+        "ref": "summarize",
+        "kind": "ai",
+        "status": "completed",
+        "entryEpoch": 0,
+        "output": "ai:summarize"
+       }
+      }
+     }
+    }
+   ],
+   "intents": [],
+   "orchestration": {
+    "planCalls": 0,
+    "started": [],
+    "synthesized": []
+   },
+   "durable": {
+    "resumed": false,
+    "events": [
+     {
+      "t": "system_step",
+      "entryEpoch": 0,
+      "stepIndex": 0,
+      "ref": "prepare"
+     },
+     {
+      "t": "system_step",
+      "entryEpoch": 0,
+      "stepIndex": 1,
+      "ref": "notify"
+     },
+     {
+      "t": "ai_step",
+      "entryEpoch": 0,
+      "stepIndex": 2,
+      "ref": "summarize"
+     },
+     {
+      "t": "command_resolved",
+      "origin": "rule",
+      "actorId": "system"
+     },
+     {
+      "t": "transition",
+      "operationId": "rule:0:3",
+      "origin": "rule",
+      "sequence": 1,
+      "command": {
+       "action": "auto",
+       "actorId": "system"
+      },
+      "previousState": {
+       "stage": "draft",
+       "status": "pending",
+       "pendingRole": "employee",
+       "tracks": {}
+      },
+      "nextState": {
+       "stage": "approved",
+       "status": "pending",
+       "pendingRole": null,
+       "tracks": {}
+      },
+      "transition": {
+       "action": "auto",
+       "fromStage": "draft",
+       "nextStage": "approved",
+       "status": "pending",
+       "pendingRole": null,
+       "trackUpdates": {}
+      },
+      "notifications": []
+     },
+     {
+      "t": "completed",
+      "id": "entry-rule-release"
+     },
+     {
+      "t": "final_view",
+      "view": {
+       "state": {
+        "stage": "approved",
+        "status": "pending",
+        "pendingRole": null,
+        "tracks": {}
+       },
+       "sequence": 1,
+       "completed": true,
+       "nextActions": [],
+       "slaArmed": false,
+       "stepResults": {
+        "0:0": {
+         "ref": "prepare",
+         "kind": "system",
+         "status": "completed",
+         "entryEpoch": 0,
+         "output": "system:prepare"
+        },
+        "0:1": {
+         "ref": "notify",
+         "kind": "system",
+         "status": "completed",
+         "entryEpoch": 0,
+         "output": "system:notify"
+        },
+        "0:2": {
+         "ref": "summarize",
+         "kind": "ai",
+         "status": "completed",
+         "entryEpoch": 0,
+         "output": "ai:summarize"
+        }
+       }
+      }
+     }
+    ],
+    "orchestration": {
+     "planCalls": 0,
+     "started": [],
+     "synthesized": []
+    }
+   }
+  },
+  {
+   "id": "entry-rule-kind-mismatch",
+   "definition": {
+    "id": "entry-flow",
+    "initialStage": "draft",
+    "roles": [
+     "employee"
+    ],
+    "stages": {
+     "approved": {
+      "final": true
+     },
+     "draft": {
+      "actions": {
+       "auto": {
+        "guards": [
+         "autoAllowed"
+        ],
+        "kind": "system",
+        "to": "approved"
+       },
+       "self": {
+        "guards": [
+         "commentAllowed"
+        ],
+        "policy": "employeeOnly",
+        "to": "approved"
+       }
+      },
+      "entry": [
+       {
+        "kind": "system",
+        "ref": "prepare"
+       },
+       {
+        "kind": "system",
+        "ref": "notify"
+       },
+       {
+        "gate": "human",
+        "kind": "ai",
+        "ref": "summarize"
+       },
+       {
+        "kind": "rule",
+        "ref": "auto"
+       }
+      ],
+      "pendingRole": "employee"
+     }
+    },
+    "version": 1
+   },
+   "subject": {
+    "id": "parity-1",
+    "organizationId": "org-1"
+   },
+   "registries": {
+    "policies": {
+     "employeeOnly": {
+      "rolesInclude": "employee"
+     }
+    },
+    "guards": {
+     "commentAllowed": {
+      "factsEquals": [
+       "commentAllowed",
+       true
+      ]
+     },
+     "autoAllowed": true
+    },
+    "rules": {
+     "auto": {
+      "actions": [
+       "auto"
+      ],
+      "return": "self"
+     }
+    }
+   },
+   "orchestrationConfig": null,
+   "ops": [],
+   "events": [
+    {
+     "t": "system_step",
+     "entryEpoch": 0,
+     "stepIndex": 0,
+     "ref": "prepare"
+    },
+    {
+     "t": "system_step",
+     "entryEpoch": 0,
+     "stepIndex": 1,
+     "ref": "notify"
+    },
+    {
+     "t": "ai_step",
+     "entryEpoch": 0,
+     "stepIndex": 2,
+     "ref": "summarize"
+    },
+    {
+     "t": "final_view",
+     "view": {
+      "state": {
+       "stage": "draft",
+       "status": "pending",
+       "pendingRole": "employee",
+       "tracks": {}
+      },
+      "sequence": 0,
+      "completed": false,
+      "nextActions": [
+       "auto",
+       "self"
+      ],
+      "slaArmed": false,
+      "stepResults": {
+       "0:0": {
+        "ref": "prepare",
+        "kind": "system",
+        "status": "completed",
+        "entryEpoch": 0,
+        "output": "system:prepare"
+       },
+       "0:1": {
+        "ref": "notify",
+        "kind": "system",
+        "status": "completed",
+        "entryEpoch": 0,
+        "output": "system:notify"
+       },
+       "0:2": {
+        "ref": "summarize",
+        "kind": "ai",
+        "status": "completed",
+        "entryEpoch": 0,
+        "output": "ai:summarize"
+       }
+      }
+     }
+    }
+   ],
+   "intents": [],
+   "orchestration": {
+    "planCalls": 0,
+    "started": [],
+    "synthesized": []
+   },
+   "durable": {
+    "resumed": true,
+    "events": [
+     {
+      "t": "system_step",
+      "entryEpoch": 0,
+      "stepIndex": 0,
+      "ref": "prepare"
+     },
+     {
+      "t": "system_step",
+      "entryEpoch": 0,
+      "stepIndex": 1,
+      "ref": "notify"
+     },
+     {
+      "t": "ai_step",
+      "entryEpoch": 0,
+      "stepIndex": 2,
+      "ref": "summarize"
+     },
+     {
+      "t": "final_view",
+      "view": {
+       "state": {
+        "stage": "draft",
+        "status": "pending",
+        "pendingRole": "employee",
+        "tracks": {}
+       },
+       "sequence": 0,
+       "completed": false,
+       "nextActions": [
+        "auto",
+        "self"
+       ],
+       "slaArmed": false,
+       "stepResults": {
+        "0:0": {
+         "ref": "prepare",
+         "kind": "system",
+         "status": "completed",
+         "entryEpoch": 0,
+         "output": "system:prepare"
+        },
+        "0:1": {
+         "ref": "notify",
+         "kind": "system",
+         "status": "completed",
+         "entryEpoch": 0,
+         "output": "system:notify"
+        },
+        "0:2": {
+         "ref": "summarize",
+         "kind": "ai",
+         "status": "completed",
+         "entryEpoch": 0,
+         "output": "ai:summarize"
+        }
+       }
+      }
+     }
+    ],
+    "orchestration": {
+     "planCalls": 0,
+     "started": [],
+     "synthesized": []
+    }
+   }
+  },
+  {
+   "id": "auto-gate-release",
+   "definition": {
+    "id": "auto-gate-flow",
+    "initialStage": "plan",
+    "roles": [
+     "reviewer"
+    ],
+    "stages": {
+     "done": {
+      "final": true
+     },
+     "plan": {
+      "actions": {
+       "approve": {
+        "policy": "reviewerOnly",
+        "to": "done"
+       },
+       "proceed": {
+        "kind": "system",
+        "to": "done"
+       }
+      },
+      "entry": [
+       {
+        "decide": "lowRisk",
+        "gate": "auto",
+        "kind": "ai",
+        "ref": "assess"
+       }
+      ],
+      "pendingRole": "reviewer",
+      "steady": true
+     }
+    },
+    "version": 1
+   },
+   "subject": {
+    "id": "parity-1",
+    "organizationId": "org-1"
+   },
+   "registries": {
+    "policies": {
+     "reviewerOnly": {
+      "rolesInclude": "reviewer"
+     }
+    },
+    "rules": {
+     "lowRisk": {
+      "actions": [
+       "proceed"
+      ],
+      "whenGatedOutput": "ai:assess",
+      "then": "proceed"
+     }
+    }
+   },
+   "orchestrationConfig": null,
+   "ops": [],
+   "events": [
+    {
+     "t": "ai_step",
+     "entryEpoch": 0,
+     "stepIndex": 0,
+     "ref": "assess"
+    },
+    {
+     "t": "command_resolved",
+     "origin": "rule",
+     "actorId": "system"
+    },
+    {
+     "t": "transition",
+     "operationId": "gate:0:0",
+     "origin": "rule",
+     "sequence": 1,
+     "command": {
+      "action": "proceed",
+      "actorId": "system"
+     },
+     "previousState": {
+      "stage": "plan",
+      "status": "pending",
+      "pendingRole": "reviewer",
+      "tracks": {}
+     },
+     "nextState": {
+      "stage": "done",
+      "status": "pending",
+      "pendingRole": null,
+      "tracks": {}
+     },
+     "transition": {
+      "action": "proceed",
+      "fromStage": "plan",
+      "nextStage": "done",
+      "status": "pending",
+      "pendingRole": null,
+      "trackUpdates": {}
+     },
+     "notifications": []
+    },
+    {
+     "t": "completed",
+     "id": "auto-gate-release"
+    },
+    {
+     "t": "final_view",
+     "view": {
+      "state": {
+       "stage": "done",
+       "status": "pending",
+       "pendingRole": null,
+       "tracks": {}
+      },
+      "sequence": 1,
+      "completed": true,
+      "nextActions": [],
+      "slaArmed": false,
+      "stepResults": {
+       "0:0": {
+        "ref": "assess",
+        "kind": "ai",
+        "status": "completed",
+        "entryEpoch": 0,
+        "output": "ai:assess",
+        "gateDecision": {
+         "outcome": "auto",
+         "action": "proceed"
+        }
+       }
+      }
+     }
+    }
+   ],
+   "intents": [],
+   "orchestration": {
+    "planCalls": 0,
+    "started": [],
+    "synthesized": []
+   },
+   "durable": {
+    "resumed": false,
+    "events": [
+     {
+      "t": "ai_step",
+      "entryEpoch": 0,
+      "stepIndex": 0,
+      "ref": "assess"
+     },
+     {
+      "t": "command_resolved",
+      "origin": "rule",
+      "actorId": "system"
+     },
+     {
+      "t": "transition",
+      "operationId": "gate:0:0",
+      "origin": "rule",
+      "sequence": 1,
+      "command": {
+       "action": "proceed",
+       "actorId": "system"
+      },
+      "previousState": {
+       "stage": "plan",
+       "status": "pending",
+       "pendingRole": "reviewer",
+       "tracks": {}
+      },
+      "nextState": {
+       "stage": "done",
+       "status": "pending",
+       "pendingRole": null,
+       "tracks": {}
+      },
+      "transition": {
+       "action": "proceed",
+       "fromStage": "plan",
+       "nextStage": "done",
+       "status": "pending",
+       "pendingRole": null,
+       "trackUpdates": {}
+      },
+      "notifications": []
+     },
+     {
+      "t": "completed",
+      "id": "auto-gate-release"
+     },
+     {
+      "t": "final_view",
+      "view": {
+       "state": {
+        "stage": "done",
+        "status": "pending",
+        "pendingRole": null,
+        "tracks": {}
+       },
+       "sequence": 1,
+       "completed": true,
+       "nextActions": [],
+       "slaArmed": false,
+       "stepResults": {
+        "0:0": {
+         "ref": "assess",
+         "kind": "ai",
+         "status": "completed",
+         "entryEpoch": 0,
+         "output": "ai:assess",
+         "gateDecision": {
+          "outcome": "auto",
+          "action": "proceed"
+         }
+        }
+       }
+      }
+     }
+    ],
+    "orchestration": {
+     "planCalls": 0,
+     "started": [],
+     "synthesized": []
+    }
+   }
+  },
+  {
+   "id": "auto-gate-decline",
+   "definition": {
+    "id": "auto-gate-flow",
+    "initialStage": "plan",
+    "roles": [
+     "reviewer"
+    ],
+    "stages": {
+     "done": {
+      "final": true
+     },
+     "plan": {
+      "actions": {
+       "approve": {
+        "policy": "reviewerOnly",
+        "to": "done"
+       },
+       "proceed": {
+        "kind": "system",
+        "to": "done"
+       }
+      },
+      "entry": [
+       {
+        "decide": "lowRisk",
+        "gate": "auto",
+        "kind": "ai",
+        "ref": "assess"
+       }
+      ],
+      "pendingRole": "reviewer",
+      "steady": true
+     }
+    },
+    "version": 1
+   },
+   "subject": {
+    "id": "parity-1",
+    "organizationId": "org-1"
+   },
+   "registries": {
+    "policies": {
+     "reviewerOnly": {
+      "rolesInclude": "reviewer"
+     }
+    },
+    "rules": {
+     "lowRisk": {
+      "actions": [
+       "proceed"
+      ],
+      "whenGatedOutput": "never-matches",
+      "then": "proceed"
+     }
+    }
+   },
+   "orchestrationConfig": null,
+   "ops": [],
+   "events": [
+    {
+     "t": "ai_step",
+     "entryEpoch": 0,
+     "stepIndex": 0,
+     "ref": "assess"
+    },
+    {
+     "t": "final_view",
+     "view": {
+      "state": {
+       "stage": "plan",
+       "status": "pending",
+       "pendingRole": "reviewer",
+       "tracks": {}
+      },
+      "sequence": 0,
+      "completed": false,
+      "nextActions": [
+       "approve",
+       "proceed"
+      ],
+      "slaArmed": false,
+      "stepResults": {
+       "0:0": {
+        "ref": "assess",
+        "kind": "ai",
+        "status": "completed",
+        "entryEpoch": 0,
+        "output": "ai:assess",
+        "gateDecision": {
+         "outcome": "human"
+        }
+       }
+      }
+     }
+    }
+   ],
+   "intents": [],
+   "orchestration": {
+    "planCalls": 0,
+    "started": [],
+    "synthesized": []
+   },
+   "durable": {
+    "resumed": false,
+    "events": [
+     {
+      "t": "ai_step",
+      "entryEpoch": 0,
+      "stepIndex": 0,
+      "ref": "assess"
+     },
+     {
+      "t": "final_view",
+      "view": {
+       "state": {
+        "stage": "plan",
+        "status": "pending",
+        "pendingRole": "reviewer",
+        "tracks": {}
+       },
+       "sequence": 0,
+       "completed": false,
+       "nextActions": [
+        "approve",
+        "proceed"
+       ],
+       "slaArmed": false,
+       "stepResults": {
+        "0:0": {
+         "ref": "assess",
+         "kind": "ai",
+         "status": "completed",
+         "entryEpoch": 0,
+         "output": "ai:assess",
+         "gateDecision": {
+          "outcome": "human"
+         }
+        }
+       }
+      }
+     }
+    ],
+    "orchestration": {
+     "planCalls": 0,
+     "started": [],
+     "synthesized": []
+    }
+   }
+  },
+  {
+   "id": "sla-notify",
+   "definition": {
+    "id": "sla-flow",
+    "initialStage": "waiting",
+    "roles": [
+     "employee",
+     "reminder"
+    ],
+    "stages": {
+     "expired": {
+      "final": true
+     },
+     "review": {
+      "actions": {
+       "expire": {
+        "kind": "system",
+        "to": "expired"
+       },
+       "self": {
+        "policy": "employeeOnly",
+        "to": "review"
+       }
+      },
+      "sla": {
+       "after": "1s",
+       "escalate": {
+        "notify": "reminder"
+       }
+      }
+     },
+     "waiting": {
+      "actions": {
+       "advance": {
+        "policy": "employeeOnly",
+        "to": "review"
+       },
+       "expire": {
+        "kind": "system",
+        "to": "expired"
+       },
+       "self": {
+        "policy": "employeeOnly",
+        "to": "waiting"
+       }
+      },
+      "pendingRole": "employee",
+      "sla": {
+       "after": "1s",
+       "escalate": {
+        "notify": "reminder"
+       }
+      }
+     }
+    },
+    "version": 1
+   },
+   "subject": {
+    "id": "parity-1",
+    "organizationId": "org-1"
+   },
+   "registries": {
+    "policies": {
+     "employeeOnly": {
+      "rolesInclude": "employee"
+     }
+    }
+   },
+   "orchestrationConfig": null,
+   "ops": [
+    {
+     "op": "sla_expire"
+    },
+    {
+     "op": "apply",
+     "updateId": "op-advance",
+     "action": "advance",
+     "comment": "ok"
+    },
+    {
+     "op": "sla_expire"
+    },
+    {
+     "op": "apply",
+     "updateId": "op-self",
+     "action": "self",
+     "comment": "ok"
+    },
+    {
+     "op": "sla_expire"
+    }
+   ],
+   "events": [
+    {
+     "t": "stage_ready",
+     "entryEpoch": 0,
+     "slaMs": 1000
+    },
+    {
+     "t": "sla_notification",
+     "operationKey": "sla:0",
+     "template": "reminder",
+     "channels": []
+    },
+    {
+     "t": "command_resolved",
+     "origin": "human"
+    },
+    {
+     "t": "transition",
+     "operationId": "op-advance",
+     "origin": "human",
+     "sequence": 1,
+     "command": {
+      "action": "advance",
+      "actorId": "employee-1"
+     },
+     "previousState": {
+      "stage": "waiting",
+      "status": "pending",
+      "pendingRole": "employee",
+      "tracks": {}
+     },
+     "nextState": {
+      "stage": "review",
+      "status": "pending",
+      "pendingRole": null,
+      "tracks": {}
+     },
+     "transition": {
+      "action": "advance",
+      "fromStage": "waiting",
+      "nextStage": "review",
+      "status": "pending",
+      "pendingRole": null,
+      "trackUpdates": {}
+     },
+     "notifications": []
+    },
+    {
+     "t": "stage_ready",
+     "entryEpoch": 1,
+     "slaMs": 1000
+    },
+    {
+     "t": "applied",
+     "updateId": "op-advance",
+     "view": {
+      "state": {
+       "stage": "review",
+       "status": "pending",
+       "pendingRole": null,
+       "tracks": {}
+      },
+      "sequence": 1,
+      "completed": false,
+      "nextActions": [
+       "expire",
+       "self"
+      ],
+      "slaArmed": true,
+      "stepResults": {}
+     }
+    },
+    {
+     "t": "sla_notification",
+     "operationKey": "sla:1",
+     "template": "reminder",
+     "channels": []
+    },
+    {
+     "t": "command_resolved",
+     "origin": "human"
+    },
+    {
+     "t": "transition",
+     "operationId": "op-self",
+     "origin": "human",
+     "sequence": 2,
+     "command": {
+      "action": "self",
+      "actorId": "employee-1"
+     },
+     "previousState": {
+      "stage": "review",
+      "status": "pending",
+      "pendingRole": null,
+      "tracks": {}
+     },
+     "nextState": {
+      "stage": "review",
+      "status": "pending",
+      "pendingRole": null,
+      "tracks": {}
+     },
+     "transition": {
+      "action": "self",
+      "fromStage": "review",
+      "nextStage": "review",
+      "status": "pending",
+      "pendingRole": null,
+      "trackUpdates": {}
+     },
+     "notifications": []
+    },
+    {
+     "t": "stage_ready",
+     "entryEpoch": 2,
+     "slaMs": 1000
+    },
+    {
+     "t": "applied",
+     "updateId": "op-self",
+     "view": {
+      "state": {
+       "stage": "review",
+       "status": "pending",
+       "pendingRole": null,
+       "tracks": {}
+      },
+      "sequence": 2,
+      "completed": false,
+      "nextActions": [
+       "expire",
+       "self"
+      ],
+      "slaArmed": true,
+      "stepResults": {}
+     }
+    },
+    {
+     "t": "sla_notification",
+     "operationKey": "sla:2",
+     "template": "reminder",
+     "channels": []
+    }
+   ],
+   "intents": [
+    {
+     "operationKey": "sla:0",
+     "template": "reminder",
+     "channels": []
+    },
+    {
+     "operationKey": "sla:1",
+     "template": "reminder",
+     "channels": []
+    },
+    {
+     "operationKey": "sla:2",
+     "template": "reminder",
+     "channels": []
+    }
+   ],
+   "orchestration": {
+    "planCalls": 0,
+    "started": [],
+    "synthesized": []
+   },
+   "durable": {
+    "resumed": true,
+    "events": [
+     {
+      "t": "stage_ready",
+      "entryEpoch": 0,
+      "slaMs": 1000
+     },
+     {
+      "t": "sla_notification",
+      "operationKey": "sla:0",
+      "template": "reminder",
+      "channels": []
+     },
+     {
+      "t": "command_resolved",
+      "origin": "human"
+     },
+     {
+      "t": "transition",
+      "operationId": "op-advance",
+      "origin": "human",
+      "sequence": 1,
+      "command": {
+       "action": "advance",
+       "actorId": "employee-1"
+      },
+      "previousState": {
+       "stage": "waiting",
+       "status": "pending",
+       "pendingRole": "employee",
+       "tracks": {}
+      },
+      "nextState": {
+       "stage": "review",
+       "status": "pending",
+       "pendingRole": null,
+       "tracks": {}
+      },
+      "transition": {
+       "action": "advance",
+       "fromStage": "waiting",
+       "nextStage": "review",
+       "status": "pending",
+       "pendingRole": null,
+       "trackUpdates": {}
+      },
+      "notifications": []
+     },
+     {
+      "t": "stage_ready",
+      "entryEpoch": 1,
+      "slaMs": 1000
+     },
+     {
+      "t": "applied",
+      "updateId": "op-advance",
+      "view": {
+       "state": {
+        "stage": "review",
+        "status": "pending",
+        "pendingRole": null,
+        "tracks": {}
+       },
+       "sequence": 1,
+       "completed": false,
+       "nextActions": [
+        "expire",
+        "self"
+       ],
+       "slaArmed": true,
+       "stepResults": {}
+      }
+     },
+     {
+      "t": "sla_notification",
+      "operationKey": "sla:1",
+      "template": "reminder",
+      "channels": []
+     },
+     {
+      "t": "command_resolved",
+      "origin": "human"
+     },
+     {
+      "t": "transition",
+      "operationId": "op-self",
+      "origin": "human",
+      "sequence": 2,
+      "command": {
+       "action": "self",
+       "actorId": "employee-1"
+      },
+      "previousState": {
+       "stage": "review",
+       "status": "pending",
+       "pendingRole": null,
+       "tracks": {}
+      },
+      "nextState": {
+       "stage": "review",
+       "status": "pending",
+       "pendingRole": null,
+       "tracks": {}
+      },
+      "transition": {
+       "action": "self",
+       "fromStage": "review",
+       "nextStage": "review",
+       "status": "pending",
+       "pendingRole": null,
+       "trackUpdates": {}
+      },
+      "notifications": []
+     },
+     {
+      "t": "stage_ready",
+      "entryEpoch": 2,
+      "slaMs": 1000
+     },
+     {
+      "t": "applied",
+      "updateId": "op-self",
+      "view": {
+       "state": {
+        "stage": "review",
+        "status": "pending",
+        "pendingRole": null,
+        "tracks": {}
+       },
+       "sequence": 2,
+       "completed": false,
+       "nextActions": [
+        "expire",
+        "self"
+       ],
+       "slaArmed": true,
+       "stepResults": {}
+      }
+     },
+     {
+      "t": "sla_notification",
+      "operationKey": "sla:2",
+      "template": "reminder",
+      "channels": []
+     }
+    ],
+    "orchestration": {
+     "planCalls": 0,
+     "started": [],
+     "synthesized": []
+    }
+   }
+  },
+  {
+   "id": "sla-action",
+   "definition": {
+    "id": "sla-flow",
+    "initialStage": "waiting",
+    "roles": [
+     "employee",
+     "reminder"
+    ],
+    "stages": {
+     "expired": {
+      "final": true
+     },
+     "review": {
+      "actions": {
+       "expire": {
+        "kind": "system",
+        "to": "expired"
+       },
+       "self": {
+        "policy": "employeeOnly",
+        "to": "review"
+       }
+      },
+      "sla": {
+       "after": "1s",
+       "escalate": {
+        "action": "expire"
+       }
+      }
+     },
+     "waiting": {
+      "actions": {
+       "advance": {
+        "policy": "employeeOnly",
+        "to": "review"
+       },
+       "expire": {
+        "kind": "system",
+        "to": "expired"
+       },
+       "self": {
+        "policy": "employeeOnly",
+        "to": "waiting"
+       }
+      },
+      "pendingRole": "employee",
+      "sla": {
+       "after": "1s",
+       "escalate": {
+        "action": "expire"
+       }
+      }
+     }
+    },
+    "version": 1
+   },
+   "subject": {
+    "id": "parity-1",
+    "organizationId": "org-1"
+   },
+   "registries": {
+    "policies": {
+     "employeeOnly": {
+      "rolesInclude": "employee"
+     }
+    }
+   },
+   "orchestrationConfig": null,
+   "ops": [
+    {
+     "op": "sla_expire"
+    }
+   ],
+   "events": [
+    {
+     "t": "stage_ready",
+     "entryEpoch": 0,
+     "slaMs": 1000
+    },
+    {
+     "t": "command_resolved",
+     "origin": "sla",
+     "actorId": "system"
+    },
+    {
+     "t": "transition",
+     "operationId": "sla:0",
+     "origin": "sla",
+     "sequence": 1,
+     "command": {
+      "action": "expire",
+      "actorId": "system"
+     },
+     "previousState": {
+      "stage": "waiting",
+      "status": "pending",
+      "pendingRole": "employee",
+      "tracks": {}
+     },
+     "nextState": {
+      "stage": "expired",
+      "status": "pending",
+      "pendingRole": null,
+      "tracks": {}
+     },
+     "transition": {
+      "action": "expire",
+      "fromStage": "waiting",
+      "nextStage": "expired",
+      "status": "pending",
+      "pendingRole": null,
+      "trackUpdates": {}
+     },
+     "notifications": []
+    },
+    {
+     "t": "completed",
+     "id": "sla-action"
+    },
+    {
+     "t": "final_view",
+     "view": {
+      "state": {
+       "stage": "expired",
+       "status": "pending",
+       "pendingRole": null,
+       "tracks": {}
+      },
+      "sequence": 1,
+      "completed": true,
+      "nextActions": [],
+      "slaArmed": false,
+      "stepResults": {}
+     }
+    }
+   ],
+   "intents": [],
+   "orchestration": {
+    "planCalls": 0,
+    "started": [],
+    "synthesized": []
+   },
+   "durable": {
+    "resumed": false,
+    "events": [
+     {
+      "t": "stage_ready",
+      "entryEpoch": 0,
+      "slaMs": 1000
+     },
+     {
+      "t": "command_resolved",
+      "origin": "sla",
+      "actorId": "system"
+     },
+     {
+      "t": "transition",
+      "operationId": "sla:0",
+      "origin": "sla",
+      "sequence": 1,
+      "command": {
+       "action": "expire",
+       "actorId": "system"
+      },
+      "previousState": {
+       "stage": "waiting",
+       "status": "pending",
+       "pendingRole": "employee",
+       "tracks": {}
+      },
+      "nextState": {
+       "stage": "expired",
+       "status": "pending",
+       "pendingRole": null,
+       "tracks": {}
+      },
+      "transition": {
+       "action": "expire",
+       "fromStage": "waiting",
+       "nextStage": "expired",
+       "status": "pending",
+       "pendingRole": null,
+       "trackUpdates": {}
+      },
+      "notifications": []
+     },
+     {
+      "t": "completed",
+      "id": "sla-action"
+     },
+     {
+      "t": "final_view",
+      "view": {
+       "state": {
+        "stage": "expired",
+        "status": "pending",
+        "pendingRole": null,
+        "tracks": {}
+       },
+       "sequence": 1,
+       "completed": true,
+       "nextActions": [],
+       "slaArmed": false,
+       "stepResults": {}
+      }
+     }
+    ],
+    "orchestration": {
+     "planCalls": 0,
+     "started": [],
+     "synthesized": []
+    }
+   }
+  },
+  {
+   "id": "orchestrate-auto",
+   "definition": {
+    "id": "orchestrate-build",
+    "initialStage": "work",
+    "roles": [
+     "manager"
+    ],
+    "stages": {
+     "done": {
+      "final": true
+     },
+     "work": {
+      "actions": {
+       "approve": {
+        "policy": "managerOnly",
+        "to": "done"
+       },
+       "proceed": {
+        "guards": [
+         "released"
+        ],
+        "kind": "system",
+        "to": "done"
+       },
+       "revisit": {
+        "policy": "anyone",
+        "to": "work"
+       }
+      },
+      "entry": [
+       {
+        "decide": "allClean",
+        "gate": "auto",
+        "kind": "orchestrate",
+        "ref": "build"
+       }
+      ],
+      "pendingRole": "manager",
+      "steady": true
+     }
+    },
+    "version": 1
+   },
+   "subject": {
+    "id": "parity-1",
+    "organizationId": "org-1"
+   },
+   "registries": {
+    "policies": {
+     "managerOnly": {
+      "rolesInclude": "manager"
+     },
+     "anyone": true
+    },
+    "guards": {
+     "released": true
+    },
+    "rules": {
+     "allClean": {
+      "actions": [
+       "proceed"
+      ],
+      "allTasksCompleted": true,
+      "then": "proceed"
+     }
+    },
+    "orchestrators": {
+     "build": {
+      "agents": [
+       "coder",
+       "tester"
+      ],
+      "maxTasks": 3,
+      "maxConcurrency": 2
+     }
+    }
+   },
+   "orchestrationConfig": {
+    "plan": [
+     {
+      "id": "t1",
+      "agent": "coder",
+      "input": {
+       "n": 1
+      }
+     },
+     {
+      "id": "t2",
+      "agent": "tester",
+      "input": {
+       "n": 2
+      }
+     }
+    ],
+    "taskMs": {
+     "t1": 30,
+     "t2": 30
+    }
+   },
+   "ops": [
+    {
+     "op": "tick_orchestrations",
+     "label": "initial"
+    }
+   ],
+   "events": [
+    {
+     "t": "command_resolved",
+     "origin": "rule",
+     "actorId": "system"
+    },
+    {
+     "t": "transition",
+     "operationId": "orch:0:0",
+     "origin": "rule",
+     "sequence": 1,
+     "command": {
+      "action": "proceed",
+      "actorId": "system"
+     },
+     "previousState": {
+      "stage": "work",
+      "status": "pending",
+      "pendingRole": "manager",
+      "tracks": {}
+     },
+     "nextState": {
+      "stage": "done",
+      "status": "pending",
+      "pendingRole": null,
+      "tracks": {}
+     },
+     "transition": {
+      "action": "proceed",
+      "fromStage": "work",
+      "nextStage": "done",
+      "status": "pending",
+      "pendingRole": null,
+      "trackUpdates": {}
+     },
+     "notifications": []
+    },
+    {
+     "t": "completed",
+     "id": "orchestrate-auto"
+    },
+    {
+     "t": "final_view",
+     "view": {
+      "state": {
+       "stage": "done",
+       "status": "pending",
+       "pendingRole": null,
+       "tracks": {}
+      },
+      "sequence": 1,
+      "completed": true,
+      "nextActions": [],
+      "slaArmed": false,
+      "stepResults": {
+       "0:0": {
+        "ref": "build",
+        "kind": "orchestrate",
+        "status": "completed",
+        "entryEpoch": 0,
+        "tasks": [
+         {
+          "id": "t1",
+          "agent": "coder",
+          "status": "completed"
+         },
+         {
+          "id": "t2",
+          "agent": "tester",
+          "status": "completed"
+         }
+        ],
+        "output": {
+         "merged": 2
+        },
+        "gateDecision": {
+         "outcome": "auto",
+         "action": "proceed"
+        }
+       }
+      }
+     }
+    }
+   ],
+   "intents": [],
+   "orchestration": {
+    "planCalls": 1,
+    "started": [
+     "t1",
+     "t2"
+    ],
+    "synthesized": [
+     [
+      {
+       "id": "t1",
+       "status": "completed"
+      },
+      {
+       "id": "t2",
+       "status": "completed"
+      }
+     ]
+    ]
+   },
+   "durable": {
+    "resumed": false,
+    "events": [
+     {
+      "t": "command_resolved",
+      "origin": "rule",
+      "actorId": "system"
+     },
+     {
+      "t": "transition",
+      "operationId": "orch:0:0",
+      "origin": "rule",
+      "sequence": 1,
+      "command": {
+       "action": "proceed",
+       "actorId": "system"
+      },
+      "previousState": {
+       "stage": "work",
+       "status": "pending",
+       "pendingRole": "manager",
+       "tracks": {}
+      },
+      "nextState": {
+       "stage": "done",
+       "status": "pending",
+       "pendingRole": null,
+       "tracks": {}
+      },
+      "transition": {
+       "action": "proceed",
+       "fromStage": "work",
+       "nextStage": "done",
+       "status": "pending",
+       "pendingRole": null,
+       "trackUpdates": {}
+      },
+      "notifications": []
+     },
+     {
+      "t": "completed",
+      "id": "orchestrate-auto"
+     },
+     {
+      "t": "final_view",
+      "view": {
+       "state": {
+        "stage": "done",
+        "status": "pending",
+        "pendingRole": null,
+        "tracks": {}
+       },
+       "sequence": 1,
+       "completed": true,
+       "nextActions": [],
+       "slaArmed": false,
+       "stepResults": {
+        "0:0": {
+         "ref": "build",
+         "kind": "orchestrate",
+         "status": "completed",
+         "entryEpoch": 0,
+         "tasks": [
+          {
+           "id": "t1",
+           "agent": "coder",
+           "status": "completed"
+          },
+          {
+           "id": "t2",
+           "agent": "tester",
+           "status": "completed"
+          }
+         ],
+         "output": {
+          "merged": 2
+         },
+         "gateDecision": {
+          "outcome": "auto",
+          "action": "proceed"
+         }
+        }
+       }
+      }
+     }
+    ],
+    "orchestration": {
+     "planCalls": 1,
+     "started": [
+      "t1",
+      "t2"
+     ],
+     "synthesized": [
+      [
+       {
+        "id": "t1",
+        "status": "completed"
+       },
+       {
+        "id": "t2",
+        "status": "completed"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "id": "orchestrate-superseded",
+   "definition": {
+    "id": "orchestrate-build",
+    "initialStage": "work",
+    "roles": [
+     "manager"
+    ],
+    "stages": {
+     "done": {
+      "final": true
+     },
+     "work": {
+      "actions": {
+       "approve": {
+        "policy": "managerOnly",
+        "to": "done"
+       },
+       "proceed": {
+        "guards": [
+         "released"
+        ],
+        "kind": "system",
+        "to": "done"
+       },
+       "revisit": {
+        "policy": "anyone",
+        "to": "work"
+       }
+      },
+      "entry": [
+       {
+        "decide": "allClean",
+        "gate": "auto",
+        "kind": "orchestrate",
+        "ref": "build"
+       }
+      ],
+      "pendingRole": "manager",
+      "steady": true
+     }
+    },
+    "version": 1
+   },
+   "subject": {
+    "id": "parity-1",
+    "organizationId": "org-1"
+   },
+   "registries": {
+    "policies": {
+     "managerOnly": {
+      "rolesInclude": "manager"
+     },
+     "anyone": true
+    },
+    "guards": {
+     "released": true
+    },
+    "rules": {
+     "allClean": {
+      "actions": [
+       "proceed"
+      ],
+      "allTasksCompleted": true,
+      "then": "proceed"
+     }
+    },
+    "orchestrators": {
+     "build": {
+      "agents": [
+       "coder",
+       "tester"
+      ],
+      "maxTasks": 3,
+      "maxConcurrency": 2
+     }
+    }
+   },
+   "orchestrationConfig": {
+    "plan": [
+     {
+      "id": "t1",
+      "agent": "coder",
+      "input": {
+       "n": 1
+      }
+     },
+     {
+      "id": "t2",
+      "agent": "tester",
+      "input": {
+       "n": 2
+      }
+     }
+    ],
+    "taskMs": {
+     "t1": 2000,
+     "t2": 2000
+    }
+   },
+   "ops": [
+    {
+     "op": "wait_planned",
+     "key": "0:0"
+    },
+    {
+     "op": "apply",
+     "updateId": "op-revisit",
+     "action": "revisit",
+     "comment": "ok"
+    },
+    {
+     "op": "tick_orchestrations",
+     "label": "second"
+    }
+   ],
+   "events": [
+    {
+     "t": "command_resolved",
+     "origin": "human"
+    },
+    {
+     "t": "transition",
+     "operationId": "op-revisit",
+     "origin": "human",
+     "sequence": 1,
+     "command": {
+      "action": "revisit",
+      "actorId": "employee-1"
+     },
+     "previousState": {
+      "stage": "work",
+      "status": "pending",
+      "pendingRole": "manager",
+      "tracks": {}
+     },
+     "nextState": {
+      "stage": "work",
+      "status": "pending",
+      "pendingRole": "manager",
+      "tracks": {}
+     },
+     "transition": {
+      "action": "revisit",
+      "fromStage": "work",
+      "nextStage": "work",
+      "status": "pending",
+      "pendingRole": "manager",
+      "trackUpdates": {}
+     },
+     "notifications": []
+    },
+    {
+     "t": "applied",
+     "updateId": "op-revisit",
+     "view": {
+      "state": {
+       "stage": "work",
+       "status": "pending",
+       "pendingRole": "manager",
+       "tracks": {}
+      },
+      "sequence": 1,
+      "completed": false,
+      "nextActions": [
+       "approve",
+       "proceed",
+       "revisit"
+      ],
+      "slaArmed": false,
+      "stepResults": {
+       "0:0": {
+        "ref": "build",
+        "kind": "orchestrate",
+        "status": "running",
+        "entryEpoch": 0,
+        "tasks": [
+         {
+          "id": "t1",
+          "agent": "coder",
+          "status": "running"
+         },
+         {
+          "id": "t2",
+          "agent": "tester",
+          "status": "running"
+         }
+        ]
+       },
+       "1:0": {
+        "ref": "build",
+        "kind": "orchestrate",
+        "status": "running",
+        "entryEpoch": 1,
+        "tasks": []
+       }
+      }
+     }
+    },
+    {
+     "t": "command_resolved",
+     "origin": "rule",
+     "actorId": "system"
+    },
+    {
+     "t": "transition",
+     "operationId": "orch:1:0",
+     "origin": "rule",
+     "sequence": 2,
+     "command": {
+      "action": "proceed",
+      "actorId": "system"
+     },
+     "previousState": {
+      "stage": "work",
+      "status": "pending",
+      "pendingRole": "manager",
+      "tracks": {}
+     },
+     "nextState": {
+      "stage": "done",
+      "status": "pending",
+      "pendingRole": null,
+      "tracks": {}
+     },
+     "transition": {
+      "action": "proceed",
+      "fromStage": "work",
+      "nextStage": "done",
+      "status": "pending",
+      "pendingRole": null,
+      "trackUpdates": {}
+     },
+     "notifications": []
+    },
+    {
+     "t": "completed",
+     "id": "orchestrate-superseded"
+    },
+    {
+     "t": "final_view",
+     "view": {
+      "state": {
+       "stage": "done",
+       "status": "pending",
+       "pendingRole": null,
+       "tracks": {}
+      },
+      "sequence": 2,
+      "completed": true,
+      "nextActions": [],
+      "slaArmed": false,
+      "stepResults": {
+       "0:0": {
+        "ref": "build",
+        "kind": "orchestrate",
+        "status": "superseded",
+        "entryEpoch": 0,
+        "tasks": [
+         {
+          "id": "t1",
+          "agent": "coder",
+          "status": "cancelled"
+         },
+         {
+          "id": "t2",
+          "agent": "tester",
+          "status": "cancelled"
+         }
+        ]
+       },
+       "1:0": {
+        "ref": "build",
+        "kind": "orchestrate",
+        "status": "completed",
+        "entryEpoch": 1,
+        "tasks": [
+         {
+          "id": "t1",
+          "agent": "coder",
+          "status": "completed"
+         },
+         {
+          "id": "t2",
+          "agent": "tester",
+          "status": "completed"
+         }
+        ],
+        "output": {
+         "merged": 2
+        },
+        "gateDecision": {
+         "outcome": "auto",
+         "action": "proceed"
+        }
+       }
+      }
+     }
+    }
+   ],
+   "intents": [],
+   "orchestration": {
+    "planCalls": 2,
+    "started": [
+     "t1",
+     "t2",
+     "t1",
+     "t2"
+    ],
+    "synthesized": [
+     [
+      {
+       "id": "t1",
+       "status": "completed"
+      },
+      {
+       "id": "t2",
+       "status": "completed"
+      }
+     ]
+    ]
+   },
+   "durable": {
+    "resumed": false,
+    "events": [
+     {
+      "t": "command_resolved",
+      "origin": "human"
+     },
+     {
+      "t": "transition",
+      "operationId": "op-revisit",
+      "origin": "human",
+      "sequence": 1,
+      "command": {
+       "action": "revisit",
+       "actorId": "employee-1"
+      },
+      "previousState": {
+       "stage": "work",
+       "status": "pending",
+       "pendingRole": "manager",
+       "tracks": {}
+      },
+      "nextState": {
+       "stage": "work",
+       "status": "pending",
+       "pendingRole": "manager",
+       "tracks": {}
+      },
+      "transition": {
+       "action": "revisit",
+       "fromStage": "work",
+       "nextStage": "work",
+       "status": "pending",
+       "pendingRole": "manager",
+       "trackUpdates": {}
+      },
+      "notifications": []
+     },
+     {
+      "t": "applied",
+      "updateId": "op-revisit",
+      "view": {
+       "state": {
+        "stage": "work",
+        "status": "pending",
+        "pendingRole": "manager",
+        "tracks": {}
+       },
+       "sequence": 1,
+       "completed": false,
+       "nextActions": [
+        "approve",
+        "proceed",
+        "revisit"
+       ],
+       "slaArmed": false,
+       "stepResults": {
+        "0:0": {
+         "ref": "build",
+         "kind": "orchestrate",
+         "status": "running",
+         "entryEpoch": 0,
+         "tasks": [
+          {
+           "id": "t1",
+           "agent": "coder",
+           "status": "running"
+          },
+          {
+           "id": "t2",
+           "agent": "tester",
+           "status": "running"
+          }
+         ]
+        },
+        "1:0": {
+         "ref": "build",
+         "kind": "orchestrate",
+         "status": "running",
+         "entryEpoch": 1,
+         "tasks": []
+        }
+       }
+      }
+     },
+     {
+      "t": "command_resolved",
+      "origin": "rule",
+      "actorId": "system"
+     },
+     {
+      "t": "transition",
+      "operationId": "orch:1:0",
+      "origin": "rule",
+      "sequence": 2,
+      "command": {
+       "action": "proceed",
+       "actorId": "system"
+      },
+      "previousState": {
+       "stage": "work",
+       "status": "pending",
+       "pendingRole": "manager",
+       "tracks": {}
+      },
+      "nextState": {
+       "stage": "done",
+       "status": "pending",
+       "pendingRole": null,
+       "tracks": {}
+      },
+      "transition": {
+       "action": "proceed",
+       "fromStage": "work",
+       "nextStage": "done",
+       "status": "pending",
+       "pendingRole": null,
+       "trackUpdates": {}
+      },
+      "notifications": []
+     },
+     {
+      "t": "completed",
+      "id": "orchestrate-superseded"
+     },
+     {
+      "t": "final_view",
+      "view": {
+       "state": {
+        "stage": "done",
+        "status": "pending",
+        "pendingRole": null,
+        "tracks": {}
+       },
+       "sequence": 2,
+       "completed": true,
+       "nextActions": [],
+       "slaArmed": false,
+       "stepResults": {
+        "0:0": {
+         "ref": "build",
+         "kind": "orchestrate",
+         "status": "superseded",
+         "entryEpoch": 0,
+         "tasks": [
+          {
+           "id": "t1",
+           "agent": "coder",
+           "status": "cancelled"
+          },
+          {
+           "id": "t2",
+           "agent": "tester",
+           "status": "cancelled"
+          }
+         ]
+        },
+        "1:0": {
+         "ref": "build",
+         "kind": "orchestrate",
+         "status": "completed",
+         "entryEpoch": 1,
+         "tasks": [
+          {
+           "id": "t1",
+           "agent": "coder",
+           "status": "completed"
+          },
+          {
+           "id": "t2",
+           "agent": "tester",
+           "status": "completed"
+          }
+         ],
+         "output": {
+          "merged": 2
+         },
+         "gateDecision": {
+          "outcome": "auto",
+          "action": "proceed"
+         }
+        }
+       }
+      }
+     }
+    ],
+    "orchestration": {
+     "planCalls": 2,
+     "started": [
+      "t1",
+      "t2",
+      "t1",
+      "t2"
+     ],
+     "synthesized": [
+      [
+       {
+        "id": "t1",
+        "status": "completed"
+       },
+       {
+        "id": "t2",
+        "status": "completed"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "id": "signal-commands",
+   "definition": {
+    "id": "signal-flow",
+    "initialStage": "draft",
+    "roles": [
+     "employee",
+     "scheduler",
+     "reviewer"
+    ],
+    "stages": {
+     "approved": {
+      "final": true
+     },
+     "done": {
+      "final": true
+     },
+     "draft": {
+      "actions": {
+       "submit": {
+        "kind": "human",
+        "to": "review"
+       }
+      },
+      "pendingRole": "employee"
+     },
+     "review": {
+      "actions": {
+       "approve": {
+        "kind": "human",
+        "policy": "reviewerOnly",
+        "to": "done"
+       },
+       "ping": {
+        "kind": "signal",
+        "policy": "schedulerOnly",
+        "to": "approved"
+       }
+      },
+      "pendingRole": "reviewer"
+     }
+    },
+    "version": 1
+   },
+   "subject": {
+    "id": "parity-1",
+    "organizationId": "org-1"
+   },
+   "registries": {
+    "policies": {
+     "reviewerOnly": {
+      "rolesInclude": "reviewer"
+     },
+     "schedulerOnly": {
+      "rolesInclude": "scheduler"
+     }
+    }
+   },
+   "orchestrationConfig": null,
+   "ops": [
+    {
+     "op": "apply",
+     "updateId": "op-submit",
+     "action": "submit",
+     "comment": "ok"
+    },
+    {
+     "op": "signal",
+     "updateId": "op-untrusted-signal",
+     "action": "ping"
+    },
+    {
+     "op": "signal",
+     "updateId": "cross-org-signal",
+     "action": "ping"
+    },
+    {
+     "op": "signal",
+     "updateId": "op-signal-approve",
+     "action": "approve"
+    },
+    {
+     "op": "signal",
+     "updateId": "trusted-signal",
+     "action": "ping",
+     "actorId": "impersonator"
+    }
+   ],
+   "events": [
+    {
+     "t": "command_resolved",
+     "origin": "human"
+    },
+    {
+     "t": "transition",
+     "operationId": "op-submit",
+     "origin": "human",
+     "sequence": 1,
+     "command": {
+      "action": "submit",
+      "actorId": "employee-1"
+     },
+     "previousState": {
+      "stage": "draft",
+      "status": "pending",
+      "pendingRole": "employee",
+      "tracks": {}
+     },
+     "nextState": {
+      "stage": "review",
+      "status": "pending",
+      "pendingRole": "reviewer",
+      "tracks": {}
+     },
+     "transition": {
+      "action": "submit",
+      "fromStage": "draft",
+      "nextStage": "review",
+      "status": "pending",
+      "pendingRole": "reviewer",
+      "trackUpdates": {}
+     },
+     "notifications": []
+    },
+    {
+     "t": "applied",
+     "updateId": "op-submit",
+     "view": {
+      "state": {
+       "stage": "review",
+       "status": "pending",
+       "pendingRole": "reviewer",
+       "tracks": {}
+      },
+      "sequence": 1,
+      "completed": false,
+      "nextActions": [
+       "approve",
+       "ping"
+      ],
+      "slaArmed": false,
+      "stepResults": {}
+     }
+    },
+    {
+     "t": "command_resolved",
+     "origin": "signal"
+    },
+    {
+     "t": "rejected",
+     "updateId": "op-untrusted-signal",
+     "action": "ping",
+     "message": "Actor organization does not match the workflow subject organization."
+    },
+    {
+     "t": "command_resolved",
+     "origin": "signal"
+    },
+    {
+     "t": "rejected",
+     "updateId": "cross-org-signal",
+     "action": "ping",
+     "message": "Actor organization does not match the workflow subject organization."
+    },
+    {
+     "t": "rejected",
+     "updateId": "op-signal-approve",
+     "action": "approve",
+     "message": "Action \"approve\" is not a valid signal action from stage \"review\"."
+    },
+    {
+     "t": "command_resolved",
+     "origin": "signal"
+    },
+    {
+     "t": "transition",
+     "operationId": "trusted-signal",
+     "origin": "signal",
+     "sequence": 2,
+     "command": {
+      "action": "ping",
+      "actorId": "service-scheduler"
+     },
+     "previousState": {
+      "stage": "review",
+      "status": "pending",
+      "pendingRole": "reviewer",
+      "tracks": {}
+     },
+     "nextState": {
+      "stage": "approved",
+      "status": "pending",
+      "pendingRole": null,
+      "tracks": {}
+     },
+     "transition": {
+      "action": "ping",
+      "fromStage": "review",
+      "nextStage": "approved",
+      "status": "pending",
+      "pendingRole": null,
+      "trackUpdates": {}
+     },
+     "notifications": []
+    },
+    {
+     "t": "applied",
+     "updateId": "trusted-signal",
+     "view": {
+      "state": {
+       "stage": "approved",
+       "status": "pending",
+       "pendingRole": null,
+       "tracks": {}
+      },
+      "sequence": 2,
+      "completed": true,
+      "nextActions": [],
+      "slaArmed": false,
+      "stepResults": {}
+     }
+    },
+    {
+     "t": "completed",
+     "id": "signal-commands"
+    },
+    {
+     "t": "final_view",
+     "view": {
+      "state": {
+       "stage": "approved",
+       "status": "pending",
+       "pendingRole": null,
+       "tracks": {}
+      },
+      "sequence": 2,
+      "completed": true,
+      "nextActions": [],
+      "slaArmed": false,
+      "stepResults": {}
+     }
+    }
+   ],
+   "intents": [],
+   "orchestration": {
+    "planCalls": 0,
+    "started": [],
+    "synthesized": []
+   },
+   "durable": {
+    "resumed": true,
+    "events": [
+     {
+      "t": "command_resolved",
+      "origin": "human"
+     },
+     {
+      "t": "transition",
+      "operationId": "op-submit",
+      "origin": "human",
+      "sequence": 1,
+      "command": {
+       "action": "submit",
+       "actorId": "employee-1"
+      },
+      "previousState": {
+       "stage": "draft",
+       "status": "pending",
+       "pendingRole": "employee",
+       "tracks": {}
+      },
+      "nextState": {
+       "stage": "review",
+       "status": "pending",
+       "pendingRole": "reviewer",
+       "tracks": {}
+      },
+      "transition": {
+       "action": "submit",
+       "fromStage": "draft",
+       "nextStage": "review",
+       "status": "pending",
+       "pendingRole": "reviewer",
+       "trackUpdates": {}
+      },
+      "notifications": []
+     },
+     {
+      "t": "applied",
+      "updateId": "op-submit",
+      "view": {
+       "state": {
+        "stage": "review",
+        "status": "pending",
+        "pendingRole": "reviewer",
+        "tracks": {}
+       },
+       "sequence": 1,
+       "completed": false,
+       "nextActions": [
+        "approve",
+        "ping"
+       ],
+       "slaArmed": false,
+       "stepResults": {}
+      }
+     },
+     {
+      "t": "command_resolved",
+      "origin": "signal"
+     },
+     {
+      "t": "rejected",
+      "updateId": "op-untrusted-signal",
+      "action": "ping",
+      "message": "Actor organization does not match the workflow subject organization."
+     },
+     {
+      "t": "command_resolved",
+      "origin": "signal"
+     },
+     {
+      "t": "rejected",
+      "updateId": "cross-org-signal",
+      "action": "ping",
+      "message": "Actor organization does not match the workflow subject organization."
+     },
+     {
+      "t": "rejected",
+      "updateId": "op-signal-approve",
+      "action": "approve",
+      "message": "Action \"approve\" is not a valid signal action from stage \"review\"."
+     },
+     {
+      "t": "command_resolved",
+      "origin": "signal"
+     },
+     {
+      "t": "transition",
+      "operationId": "trusted-signal",
+      "origin": "signal",
+      "sequence": 2,
+      "command": {
+       "action": "ping",
+       "actorId": "service-scheduler"
+      },
+      "previousState": {
+       "stage": "review",
+       "status": "pending",
+       "pendingRole": "reviewer",
+       "tracks": {}
+      },
+      "nextState": {
+       "stage": "approved",
+       "status": "pending",
+       "pendingRole": null,
+       "tracks": {}
+      },
+      "transition": {
+       "action": "ping",
+       "fromStage": "review",
+       "nextStage": "approved",
+       "status": "pending",
+       "pendingRole": null,
+       "trackUpdates": {}
+      },
+      "notifications": []
+     },
+     {
+      "t": "applied",
+      "updateId": "trusted-signal",
+      "view": {
+       "state": {
+        "stage": "approved",
+        "status": "pending",
+        "pendingRole": null,
+        "tracks": {}
+       },
+       "sequence": 2,
+       "completed": true,
+       "nextActions": [],
+       "slaArmed": false,
+       "stepResults": {}
+      }
+     },
+     {
+      "t": "completed",
+      "id": "signal-commands"
+     },
+     {
+      "t": "final_view",
+      "view": {
+       "state": {
+        "stage": "approved",
+        "status": "pending",
+        "pendingRole": null,
+        "tracks": {}
+       },
+       "sequence": 2,
+       "completed": true,
+       "nextActions": [],
+       "slaArmed": false,
+       "stepResults": {}
+      }
+     }
+    ],
+    "orchestration": {
+     "planCalls": 0,
+     "started": [],
+     "synthesized": []
+    }
+   }
+  },
+  {
+   "id": "prior-result-replay",
+   "definition": {
+    "id": "review-flow",
+    "initialStage": "draft",
+    "roles": [
+     "author",
+     "reviewer"
+    ],
+    "stages": {
+     "done": {
+      "final": true
+     },
+     "draft": {
+      "actions": {
+       "submit": {
+        "guards": [
+         "guardOpen"
+        ],
+        "kind": "human",
+        "policy": "allowSubmit",
+        "to": "review"
+       }
+      },
+      "pendingRole": "author"
+     },
+     "review": {
+      "actions": {
+       "approve": {
+        "guards": [
+         "guardClosed"
+        ],
+        "kind": "human",
+        "policy": "denyApprove",
+        "to": "done"
+       },
+       "return": {
+        "kind": "human",
+        "policy": "allowReturn",
+        "to": "draft"
+       }
+      },
+      "pendingRole": "reviewer"
+     }
+    },
+    "version": 1
+   },
+   "subject": {
+    "id": "parity-1",
+    "organizationId": "org-1"
+   },
+   "registries": {
+    "policies": {
+     "allowSubmit": true,
+     "allowReturn": true,
+     "denyApprove": false
+    },
+    "guards": {
+     "guardOpen": {
+      "factsEquals": [
+       "commentAllowed",
+       true
+      ]
+     },
+     "guardClosed": false
+    }
+   },
+   "orchestrationConfig": null,
+   "ops": [
+    {
+     "op": "apply",
+     "updateId": "op-submit",
+     "action": "submit",
+     "comment": "ok"
+    },
+    {
+     "op": "set_prior_result",
+     "fromUpdateId": "op-submit"
+    },
+    {
+     "op": "apply",
+     "updateId": "op-return-replay",
+     "action": "return",
+     "comment": "ok"
+    },
+    {
+     "op": "clear_prior_result"
+    },
+    {
+     "op": "apply",
+     "updateId": "op-return",
+     "action": "return",
+     "comment": "ok"
+    },
+    {
+     "op": "apply",
+     "updateId": "op-submit-2",
+     "action": "submit",
+     "comment": "blocked"
+    }
+   ],
+   "events": [
+    {
+     "t": "command_resolved",
+     "origin": "human"
+    },
+    {
+     "t": "transition",
+     "operationId": "op-submit",
+     "origin": "human",
+     "sequence": 1,
+     "command": {
+      "action": "submit",
+      "actorId": "employee-1"
+     },
+     "previousState": {
+      "stage": "draft",
+      "status": "pending",
+      "pendingRole": "author",
+      "tracks": {}
+     },
+     "nextState": {
+      "stage": "review",
+      "status": "pending",
+      "pendingRole": "reviewer",
+      "tracks": {}
+     },
+     "transition": {
+      "action": "submit",
+      "fromStage": "draft",
+      "nextStage": "review",
+      "status": "pending",
+      "pendingRole": "reviewer",
+      "trackUpdates": {}
+     },
+     "notifications": []
+    },
+    {
+     "t": "applied",
+     "updateId": "op-submit",
+     "view": {
+      "state": {
+       "stage": "review",
+       "status": "pending",
+       "pendingRole": "reviewer",
+       "tracks": {}
+      },
+      "sequence": 1,
+      "completed": false,
+      "nextActions": [
+       "approve",
+       "return"
+      ],
+      "slaArmed": false,
+      "stepResults": {}
+     }
+    },
+    {
+     "t": "command_resolved",
+     "origin": "human"
+    },
+    {
+     "t": "applied",
+     "updateId": "op-return-replay",
+     "view": {
+      "state": {
+       "stage": "review",
+       "status": "pending",
+       "pendingRole": "reviewer",
+       "tracks": {}
+      },
+      "sequence": 1,
+      "completed": false,
+      "nextActions": [
+       "approve",
+       "return"
+      ],
+      "slaArmed": false,
+      "stepResults": {}
+     }
+    },
+    {
+     "t": "command_resolved",
+     "origin": "human"
+    },
+    {
+     "t": "transition",
+     "operationId": "op-return",
+     "origin": "human",
+     "sequence": 2,
+     "command": {
+      "action": "return",
+      "actorId": "employee-1"
+     },
+     "previousState": {
+      "stage": "review",
+      "status": "pending",
+      "pendingRole": "reviewer",
+      "tracks": {}
+     },
+     "nextState": {
+      "stage": "draft",
+      "status": "pending",
+      "pendingRole": "author",
+      "tracks": {}
+     },
+     "transition": {
+      "action": "return",
+      "fromStage": "review",
+      "nextStage": "draft",
+      "status": "pending",
+      "pendingRole": "author",
+      "trackUpdates": {}
+     },
+     "notifications": []
+    },
+    {
+     "t": "applied",
+     "updateId": "op-return",
+     "view": {
+      "state": {
+       "stage": "draft",
+       "status": "pending",
+       "pendingRole": "author",
+       "tracks": {}
+      },
+      "sequence": 2,
+      "completed": false,
+      "nextActions": [
+       "submit"
+      ],
+      "slaArmed": false,
+      "stepResults": {}
+     }
+    },
+    {
+     "t": "command_resolved",
+     "origin": "human"
+    },
+    {
+     "t": "rejected",
+     "updateId": "op-submit-2",
+     "action": "submit",
+     "message": "Guard \"guardOpen\" rejected action \"submit\"."
+    },
+    {
+     "t": "cancelled",
+     "id": "prior-result-replay"
+    },
+    {
+     "t": "final_view",
+     "view": {
+      "state": {
+       "stage": "draft",
+       "status": "pending",
+       "pendingRole": "author",
+       "tracks": {}
+      },
+      "sequence": 2,
+      "completed": false,
+      "nextActions": [
+       "submit"
+      ],
+      "slaArmed": false,
+      "stepResults": {}
+     }
+    }
+   ],
+   "intents": [],
+   "orchestration": {
+    "planCalls": 0,
+    "started": [],
+    "synthesized": []
+   },
+   "durable": {
+    "resumed": true,
+    "events": [
+     {
+      "t": "command_resolved",
+      "origin": "human"
+     },
+     {
+      "t": "transition",
+      "operationId": "op-submit",
+      "origin": "human",
+      "sequence": 1,
+      "command": {
+       "action": "submit",
+       "actorId": "employee-1"
+      },
+      "previousState": {
+       "stage": "draft",
+       "status": "pending",
+       "pendingRole": "author",
+       "tracks": {}
+      },
+      "nextState": {
+       "stage": "review",
+       "status": "pending",
+       "pendingRole": "reviewer",
+       "tracks": {}
+      },
+      "transition": {
+       "action": "submit",
+       "fromStage": "draft",
+       "nextStage": "review",
+       "status": "pending",
+       "pendingRole": "reviewer",
+       "trackUpdates": {}
+      },
+      "notifications": []
+     },
+     {
+      "t": "applied",
+      "updateId": "op-submit",
+      "view": {
+       "state": {
+        "stage": "review",
+        "status": "pending",
+        "pendingRole": "reviewer",
+        "tracks": {}
+       },
+       "sequence": 1,
+       "completed": false,
+       "nextActions": [
+        "approve",
+        "return"
+       ],
+       "slaArmed": false,
+       "stepResults": {}
+      }
+     },
+     {
+      "t": "command_resolved",
+      "origin": "human"
+     },
+     {
+      "t": "applied",
+      "updateId": "op-return-replay",
+      "view": {
+       "state": {
+        "stage": "review",
+        "status": "pending",
+        "pendingRole": "reviewer",
+        "tracks": {}
+       },
+       "sequence": 1,
+       "completed": false,
+       "nextActions": [
+        "approve",
+        "return"
+       ],
+       "slaArmed": false,
+       "stepResults": {}
+      }
+     },
+     {
+      "t": "command_resolved",
+      "origin": "human"
+     },
+     {
+      "t": "transition",
+      "operationId": "op-return",
+      "origin": "human",
+      "sequence": 2,
+      "command": {
+       "action": "return",
+       "actorId": "employee-1"
+      },
+      "previousState": {
+       "stage": "review",
+       "status": "pending",
+       "pendingRole": "reviewer",
+       "tracks": {}
+      },
+      "nextState": {
+       "stage": "draft",
+       "status": "pending",
+       "pendingRole": "author",
+       "tracks": {}
+      },
+      "transition": {
+       "action": "return",
+       "fromStage": "review",
+       "nextStage": "draft",
+       "status": "pending",
+       "pendingRole": "author",
+       "trackUpdates": {}
+      },
+      "notifications": []
+     },
+     {
+      "t": "applied",
+      "updateId": "op-return",
+      "view": {
+       "state": {
+        "stage": "draft",
+        "status": "pending",
+        "pendingRole": "author",
+        "tracks": {}
+       },
+       "sequence": 2,
+       "completed": false,
+       "nextActions": [
+        "submit"
+       ],
+       "slaArmed": false,
+       "stepResults": {}
+      }
+     },
+     {
+      "t": "command_resolved",
+      "origin": "human"
+     },
+     {
+      "t": "rejected",
+      "updateId": "op-submit-2",
+      "action": "submit",
+      "message": "Guard \"guardOpen\" rejected action \"submit\"."
+     },
+     {
+      "t": "cancelled",
+      "id": "prior-result-replay"
+     },
+     {
+      "t": "final_view",
+      "view": {
+       "state": {
+        "stage": "draft",
+        "status": "pending",
+        "pendingRole": "author",
+        "tracks": {}
+       },
+       "sequence": 2,
+       "completed": false,
+       "nextActions": [
+        "submit"
+       ],
+       "slaArmed": false,
+       "stepResults": {}
+      }
+     }
+    ],
+    "orchestration": {
+     "planCalls": 0,
+     "started": [],
+     "synthesized": []
+    }
+   }
+  },
+  {
+   "id": "continue-as-new",
+   "definition": {
+    "id": "can-flow",
+    "initialStage": "draft",
+    "roles": [
+     "employee",
+     "reviewer"
+    ],
+    "stages": {
+     "done": {
+      "final": true
+     },
+     "draft": {
+      "actions": {
+       "submit": {
+        "guards": [
+         "guardOpen"
+        ],
+        "kind": "human",
+        "to": "review"
+       }
+      },
+      "entry": [
+       {
+        "kind": "system",
+        "ref": "prepare"
+       },
+       {
+        "gate": "human",
+        "kind": "ai",
+        "ref": "summarize"
+       }
+      ],
+      "pendingRole": "employee"
+     },
+     "review": {
+      "actions": {
+       "approve": {
+        "kind": "human",
+        "to": "done"
+       }
+      },
+      "entry": [
+       {
+        "kind": "system",
+        "ref": "inspect"
+       }
+      ],
+      "pendingRole": "reviewer"
+     }
+    },
+    "version": 1
+   },
+   "subject": {
+    "id": "parity-1",
+    "organizationId": "org-1"
+   },
+   "registries": {
+    "policies": {
+     "employeeOnly": {
+      "rolesInclude": "employee"
+     }
+    },
+    "guards": {
+     "guardOpen": {
+      "factsEquals": [
+       "commentAllowed",
+       true
+      ]
+     }
+    }
+   },
+   "orchestrationConfig": null,
+   "ops": [
+    {
+     "op": "apply",
+     "updateId": "op-submit",
+     "action": "submit",
+     "comment": "ok"
+    },
+    {
+     "op": "apply",
+     "updateId": "op-approve",
+     "action": "approve",
+     "comment": "ok"
+    }
+   ],
+   "events": [
+    {
+     "t": "system_step",
+     "entryEpoch": 0,
+     "stepIndex": 0,
+     "ref": "prepare"
+    },
+    {
+     "t": "ai_step",
+     "entryEpoch": 0,
+     "stepIndex": 1,
+     "ref": "summarize"
+    },
+    {
+     "t": "command_resolved",
+     "origin": "human"
+    },
+    {
+     "t": "transition",
+     "operationId": "op-submit",
+     "origin": "human",
+     "sequence": 1,
+     "command": {
+      "action": "submit",
+      "actorId": "employee-1"
+     },
+     "previousState": {
+      "stage": "draft",
+      "status": "pending",
+      "pendingRole": "employee",
+      "tracks": {}
+     },
+     "nextState": {
+      "stage": "review",
+      "status": "pending",
+      "pendingRole": "reviewer",
+      "tracks": {}
+     },
+     "transition": {
+      "action": "submit",
+      "fromStage": "draft",
+      "nextStage": "review",
+      "status": "pending",
+      "pendingRole": "reviewer",
+      "trackUpdates": {}
+     },
+     "notifications": []
+    },
+    {
+     "t": "system_step",
+     "entryEpoch": 1,
+     "stepIndex": 0,
+     "ref": "inspect"
+    },
+    {
+     "t": "applied",
+     "updateId": "op-submit",
+     "view": {
+      "state": {
+       "stage": "review",
+       "status": "pending",
+       "pendingRole": "reviewer",
+       "tracks": {}
+      },
+      "sequence": 1,
+      "completed": false,
+      "nextActions": [
+       "approve"
+      ],
+      "slaArmed": false,
+      "stepResults": {
+       "0:0": {
+        "ref": "prepare",
+        "kind": "system",
+        "status": "completed",
+        "entryEpoch": 0,
+        "output": "system:prepare"
+       },
+       "0:1": {
+        "ref": "summarize",
+        "kind": "ai",
+        "status": "completed",
+        "entryEpoch": 0,
+        "output": "ai:summarize"
+       },
+       "1:0": {
+        "ref": "inspect",
+        "kind": "system",
+        "status": "completed",
+        "entryEpoch": 1,
+        "output": {
+         "verdict": "pass"
+        }
+       }
+      }
+     }
+    },
+    {
+     "t": "command_resolved",
+     "origin": "human"
+    },
+    {
+     "t": "transition",
+     "operationId": "op-approve",
+     "origin": "human",
+     "sequence": 2,
+     "command": {
+      "action": "approve",
+      "actorId": "manager-1"
+     },
+     "previousState": {
+      "stage": "review",
+      "status": "pending",
+      "pendingRole": "reviewer",
+      "tracks": {}
+     },
+     "nextState": {
+      "stage": "done",
+      "status": "pending",
+      "pendingRole": null,
+      "tracks": {}
+     },
+     "transition": {
+      "action": "approve",
+      "fromStage": "review",
+      "nextStage": "done",
+      "status": "pending",
+      "pendingRole": null,
+      "trackUpdates": {}
+     },
+     "notifications": []
+    },
+    {
+     "t": "applied",
+     "updateId": "op-approve",
+     "view": {
+      "state": {
+       "stage": "done",
+       "status": "pending",
+       "pendingRole": null,
+       "tracks": {}
+      },
+      "sequence": 2,
+      "completed": true,
+      "nextActions": [],
+      "slaArmed": false,
+      "stepResults": {
+       "0:0": {
+        "ref": "prepare",
+        "kind": "system",
+        "status": "completed",
+        "entryEpoch": 0,
+        "output": "system:prepare"
+       },
+       "0:1": {
+        "ref": "summarize",
+        "kind": "ai",
+        "status": "completed",
+        "entryEpoch": 0,
+        "output": "ai:summarize"
+       },
+       "1:0": {
+        "ref": "inspect",
+        "kind": "system",
+        "status": "completed",
+        "entryEpoch": 1,
+        "output": {
+         "verdict": "pass"
+        }
+       }
+      }
+     }
+    },
+    {
+     "t": "completed",
+     "id": "continue-as-new"
+    },
+    {
+     "t": "final_view",
+     "view": {
+      "state": {
+       "stage": "done",
+       "status": "pending",
+       "pendingRole": null,
+       "tracks": {}
+      },
+      "sequence": 2,
+      "completed": true,
+      "nextActions": [],
+      "slaArmed": false,
+      "stepResults": {
+       "0:0": {
+        "ref": "prepare",
+        "kind": "system",
+        "status": "completed",
+        "entryEpoch": 0,
+        "output": "system:prepare"
+       },
+       "0:1": {
+        "ref": "summarize",
+        "kind": "ai",
+        "status": "completed",
+        "entryEpoch": 0,
+        "output": "ai:summarize"
+       },
+       "1:0": {
+        "ref": "inspect",
+        "kind": "system",
+        "status": "completed",
+        "entryEpoch": 1,
+        "output": {
+         "verdict": "pass"
+        }
+       }
+      }
+     }
+    }
+   ],
+   "intents": [],
+   "orchestration": {
+    "planCalls": 0,
+    "started": [],
+    "synthesized": []
+   },
+   "durable": {
+    "resumed": true,
+    "events": [
+     {
+      "t": "system_step",
+      "entryEpoch": 0,
+      "stepIndex": 0,
+      "ref": "prepare"
+     },
+     {
+      "t": "ai_step",
+      "entryEpoch": 0,
+      "stepIndex": 1,
+      "ref": "summarize"
+     },
+     {
+      "t": "command_resolved",
+      "origin": "human"
+     },
+     {
+      "t": "transition",
+      "operationId": "op-submit",
+      "origin": "human",
+      "sequence": 1,
+      "command": {
+       "action": "submit",
+       "actorId": "employee-1"
+      },
+      "previousState": {
+       "stage": "draft",
+       "status": "pending",
+       "pendingRole": "employee",
+       "tracks": {}
+      },
+      "nextState": {
+       "stage": "review",
+       "status": "pending",
+       "pendingRole": "reviewer",
+       "tracks": {}
+      },
+      "transition": {
+       "action": "submit",
+       "fromStage": "draft",
+       "nextStage": "review",
+       "status": "pending",
+       "pendingRole": "reviewer",
+       "trackUpdates": {}
+      },
+      "notifications": []
+     },
+     {
+      "t": "system_step",
+      "entryEpoch": 1,
+      "stepIndex": 0,
+      "ref": "inspect"
+     },
+     {
+      "t": "applied",
+      "updateId": "op-submit",
+      "view": {
+       "state": {
+        "stage": "review",
+        "status": "pending",
+        "pendingRole": "reviewer",
+        "tracks": {}
+       },
+       "sequence": 1,
+       "completed": false,
+       "nextActions": [
+        "approve"
+       ],
+       "slaArmed": false,
+       "stepResults": {
+        "0:0": {
+         "ref": "prepare",
+         "kind": "system",
+         "status": "completed",
+         "entryEpoch": 0,
+         "output": "system:prepare"
+        },
+        "0:1": {
+         "ref": "summarize",
+         "kind": "ai",
+         "status": "completed",
+         "entryEpoch": 0,
+         "output": "ai:summarize"
+        },
+        "1:0": {
+         "ref": "inspect",
+         "kind": "system",
+         "status": "completed",
+         "entryEpoch": 1,
+         "output": {
+          "verdict": "pass"
+         }
+        }
+       }
+      }
+     },
+     {
+      "t": "command_resolved",
+      "origin": "human"
+     },
+     {
+      "t": "transition",
+      "operationId": "op-approve",
+      "origin": "human",
+      "sequence": 2,
+      "command": {
+       "action": "approve",
+       "actorId": "manager-1"
+      },
+      "previousState": {
+       "stage": "review",
+       "status": "pending",
+       "pendingRole": "reviewer",
+       "tracks": {}
+      },
+      "nextState": {
+       "stage": "done",
+       "status": "pending",
+       "pendingRole": null,
+       "tracks": {}
+      },
+      "transition": {
+       "action": "approve",
+       "fromStage": "review",
+       "nextStage": "done",
+       "status": "pending",
+       "pendingRole": null,
+       "trackUpdates": {}
+      },
+      "notifications": []
+     },
+     {
+      "t": "applied",
+      "updateId": "op-approve",
+      "view": {
+       "state": {
+        "stage": "done",
+        "status": "pending",
+        "pendingRole": null,
+        "tracks": {}
+       },
+       "sequence": 2,
+       "completed": true,
+       "nextActions": [],
+       "slaArmed": false,
+       "stepResults": {
+        "0:0": {
+         "ref": "prepare",
+         "kind": "system",
+         "status": "completed",
+         "entryEpoch": 0,
+         "output": "system:prepare"
+        },
+        "0:1": {
+         "ref": "summarize",
+         "kind": "ai",
+         "status": "completed",
+         "entryEpoch": 0,
+         "output": "ai:summarize"
+        },
+        "1:0": {
+         "ref": "inspect",
+         "kind": "system",
+         "status": "completed",
+         "entryEpoch": 1,
+         "output": {
+          "verdict": "pass"
+         }
+        }
+       }
+      }
+     },
+     {
+      "t": "completed",
+      "id": "continue-as-new"
+     },
+     {
+      "t": "final_view",
+      "view": {
+       "state": {
+        "stage": "done",
+        "status": "pending",
+        "pendingRole": null,
+        "tracks": {}
+       },
+       "sequence": 2,
+       "completed": true,
+       "nextActions": [],
+       "slaArmed": false,
+       "stepResults": {
+        "0:0": {
+         "ref": "prepare",
+         "kind": "system",
+         "status": "completed",
+         "entryEpoch": 0,
+         "output": "system:prepare"
+        },
+        "0:1": {
+         "ref": "summarize",
+         "kind": "ai",
+         "status": "completed",
+         "entryEpoch": 0,
+         "output": "ai:summarize"
+        },
+        "1:0": {
+         "ref": "inspect",
+         "kind": "system",
+         "status": "completed",
+         "entryEpoch": 1,
+         "output": {
+          "verdict": "pass"
+         }
+        }
+       }
+      }
+     }
+    ],
+    "orchestration": {
+     "planCalls": 0,
+     "started": [],
+     "synthesized": []
+    }
+   }
+  },
+  {
+   "id": "orchestrate-fail-fast",
+   "definition": {
+    "id": "orchestrate-build",
+    "initialStage": "work",
+    "roles": [
+     "manager"
+    ],
+    "stages": {
+     "done": {
+      "final": true
+     },
+     "work": {
+      "actions": {
+       "approve": {
+        "policy": "managerOnly",
+        "to": "done"
+       },
+       "proceed": {
+        "guards": [
+         "released"
+        ],
+        "kind": "system",
+        "to": "done"
+       },
+       "revisit": {
+        "policy": "anyone",
+        "to": "work"
+       }
+      },
+      "entry": [
+       {
+        "decide": "allClean",
+        "gate": "auto",
+        "kind": "orchestrate",
+        "ref": "build"
+       }
+      ],
+      "pendingRole": "manager",
+      "steady": true
+     }
+    },
+    "version": 1
+   },
+   "subject": {
+    "id": "parity-1",
+    "organizationId": "org-1"
+   },
+   "registries": {
+    "policies": {
+     "managerOnly": {
+      "rolesInclude": "manager"
+     },
+     "anyone": true
+    },
+    "guards": {
+     "released": true
+    },
+    "rules": {
+     "allClean": {
+      "actions": [
+       "proceed"
+      ],
+      "allTasksCompleted": true,
+      "then": "proceed"
+     }
+    },
+    "orchestrators": {
+     "build": {
+      "agents": [
+       "coder",
+       "tester"
+      ],
+      "maxTasks": 3,
+      "maxConcurrency": 2,
+      "failFast": true
+     }
+    }
+   },
+   "orchestrationConfig": {
+    "plan": [
+     {
+      "id": "t1",
+      "agent": "coder",
+      "input": {
+       "n": 1
+      }
+     },
+     {
+      "id": "t2",
+      "agent": "tester",
+      "input": {
+       "n": 2
+      }
+     }
+    ],
+    "taskMs": {
+     "t1": 30,
+     "t2": 2000
+    },
+    "failTasks": [
+     "t1"
+    ]
+   },
+   "ops": [
+    {
+     "op": "wait_planned",
+     "key": "0:0"
+    },
+    {
+     "op": "tick_orchestrations",
+     "label": "initial"
+    }
+   ],
+   "events": [
+    {
+     "t": "cancelled",
+     "id": "orchestrate-fail-fast"
+    },
+    {
+     "t": "final_view",
+     "view": {
+      "state": {
+       "stage": "work",
+       "status": "pending",
+       "pendingRole": "manager",
+       "tracks": {}
+      },
+      "sequence": 0,
+      "completed": false,
+      "nextActions": [
+       "approve",
+       "proceed",
+       "revisit"
+      ],
+      "slaArmed": false,
+      "stepResults": {
+       "0:0": {
+        "ref": "build",
+        "kind": "orchestrate",
+        "status": "completed",
+        "entryEpoch": 0,
+        "tasks": [
+         {
+          "id": "t1",
+          "agent": "coder",
+          "status": "failed"
+         },
+         {
+          "id": "t2",
+          "agent": "tester",
+          "status": "cancelled"
+         }
+        ],
+        "output": {
+         "merged": 2
+        },
+        "gateDecision": {
+         "outcome": "human"
+        }
+       }
+      }
+     }
+    }
+   ],
+   "intents": [],
+   "orchestration": {
+    "planCalls": 1,
+    "started": [
+     "t1",
+     "t2"
+    ],
+    "synthesized": [
+     [
+      {
+       "id": "t1",
+       "status": "failed"
+      },
+      {
+       "id": "t2",
+       "status": "cancelled"
+      }
+     ]
+    ]
+   },
+   "durable": {
+    "resumed": false,
+    "events": [
+     {
+      "t": "cancelled",
+      "id": "orchestrate-fail-fast"
+     },
+     {
+      "t": "final_view",
+      "view": {
+       "state": {
+        "stage": "work",
+        "status": "pending",
+        "pendingRole": "manager",
+        "tracks": {}
+       },
+       "sequence": 0,
+       "completed": false,
+       "nextActions": [
+        "approve",
+        "proceed",
+        "revisit"
+       ],
+       "slaArmed": false,
+       "stepResults": {
+        "0:0": {
+         "ref": "build",
+         "kind": "orchestrate",
+         "status": "completed",
+         "entryEpoch": 0,
+         "tasks": [
+          {
+           "id": "t1",
+           "agent": "coder",
+           "status": "failed"
+          },
+          {
+           "id": "t2",
+           "agent": "tester",
+           "status": "cancelled"
+          }
+         ],
+         "output": {
+          "merged": 2
+         },
+         "gateDecision": {
+          "outcome": "human"
+         }
+        }
+       }
+      }
+     }
+    ],
+    "orchestration": {
+     "planCalls": 1,
+     "started": [
+      "t1",
+      "t2"
+     ],
+     "synthesized": [
+      [
+       {
+        "id": "t1",
+        "status": "failed"
+       },
+       {
+        "id": "t2",
+        "status": "cancelled"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "id": "profile-sla-fire",
+   "definition": {
+    "actions": {
+     "escalate": {
+      "kind": "system",
+      "notify": {
+       "channels": [
+        "email"
+       ],
+       "template": "escalated",
+       "to": [
+        "supervisor"
+       ]
+      },
+      "status": "escalated",
+      "to": "review"
+     }
+    },
+    "id": "profile-entry-sla",
+    "initialStage": "draft",
+    "initialStatus": "pending",
+    "roles": [
+     "author",
+     "reviewer",
+     "supervisor"
+    ],
+    "stages": {
+     "draft": {
+      "actions": {
+       "submit": {
+        "guards": [
+         "hasContent"
+        ],
+        "kind": "human",
+        "notify": [
+         {
+          "channels": [
+           "email"
+          ],
+          "template": "reviewRequested",
+          "to": [
+           "reviewer"
+          ]
+         }
+        ],
+        "pendingRole": "reviewer",
+        "policy": "authorOnly",
+        "status": "submitted",
+        "to": "review",
+        "tracks": {
+         "visibility": "private"
+        }
+       }
+      },
+      "entry": [
+       {
+        "kind": "system",
+        "ref": "prepareDraft"
+       },
+       {
+        "decide": "approveRule",
+        "gate": "auto",
+        "kind": "ai",
+        "ref": "reviewDraft"
+       },
+       {
+        "kind": "rule",
+        "ref": "classifyRule"
+       },
+       {
+        "gate": "human",
+        "kind": "orchestrate",
+        "ref": "fanOut"
+       }
+      ],
+      "entryNotify": {
+       "channels": [
+        "email"
+       ],
+       "template": "stageEntered",
+       "to": [
+        "author"
+       ]
+      },
+      "pendingRole": "author",
+      "steady": true
+     },
+     "published": {
+      "final": true
+     },
+     "review": {
+      "actions": {
+       "publish": {
+        "kind": "system",
+        "notify": {
+         "channels": [
+          "email"
+         ],
+         "template": "published"
+        },
+        "status": "approved",
+        "to": "published",
+        "tracks": {
+         "visibility": "public"
+        }
+       }
+      },
+      "pendingRole": "reviewer",
+      "sla": {
+       "after": "72h",
+       "escalate": {
+        "action": "publish",
+        "notify": "supervisor"
+       }
+      }
+     }
+    },
+    "tracks": {
+     "visibility": {
+      "initial": "private",
+      "values": [
+       "private",
+       "public"
+      ]
+     }
+    },
+    "version": 1
+   },
+   "subject": {
+    "id": "parity-1",
+    "organizationId": "org-1"
+   },
+   "registries": {
+    "policies": {
+     "authorOnly": {
+      "rolesInclude": "employee"
+     }
+    },
+    "guards": {
+     "hasContent": {
+      "factsEquals": [
+       "commentAllowed",
+       true
+      ]
+     }
+    },
+    "rules": {
+     "approveRule": {
+      "actions": [
+       "submit",
+       "publish"
+      ]
+     },
+     "classifyRule": {
+      "actions": [
+       "submit",
+       "publish"
+      ]
+     }
+    },
+    "orchestrators": {
+     "fanOut": {
+      "agents": [
+       "coder",
+       "tester"
+      ],
+      "maxTasks": 3,
+      "maxConcurrency": 1
+     }
+    }
+   },
+   "orchestrationConfig": {
+    "plan": [
+     {
+      "id": "t1",
+      "agent": "coder",
+      "input": {
+       "n": 1
+      }
+     },
+     {
+      "id": "t2",
+      "agent": "tester",
+      "input": {
+       "n": 2
+      }
+     }
+    ],
+    "taskMs": {
+     "t1": 30,
+     "t2": 30
+    }
+   },
+   "ops": [
+    {
+     "op": "wait_planned",
+     "key": "0:3"
+    },
+    {
+     "op": "tick_orchestrations",
+     "label": "initial"
+    },
+    {
+     "op": "apply",
+     "updateId": "op-submit",
+     "action": "submit",
+     "comment": "ok"
+    },
+    {
+     "op": "sla_expire"
+    }
+   ],
+   "events": [
+    {
+     "t": "system_step",
+     "entryEpoch": 0,
+     "stepIndex": 0,
+     "ref": "prepareDraft"
+    },
+    {
+     "t": "ai_step",
+     "entryEpoch": 0,
+     "stepIndex": 1,
+     "ref": "reviewDraft"
+    },
+    {
+     "t": "command_resolved",
+     "origin": "human"
+    },
+    {
+     "t": "transition",
+     "operationId": "op-submit",
+     "origin": "human",
+     "sequence": 1,
+     "command": {
+      "action": "submit",
+      "actorId": "employee-1"
+     },
+     "previousState": {
+      "stage": "draft",
+      "status": "pending",
+      "pendingRole": "author",
+      "tracks": {
+       "visibility": "private"
+      }
+     },
+     "nextState": {
+      "stage": "review",
+      "status": "submitted",
+      "pendingRole": "reviewer",
+      "tracks": {
+       "visibility": "private"
+      }
+     },
+     "transition": {
+      "action": "submit",
+      "fromStage": "draft",
+      "nextStage": "review",
+      "status": "submitted",
+      "pendingRole": "reviewer",
+      "trackUpdates": {
+       "visibility": "private"
+      }
+     },
+     "notifications": [
+      {
+       "channels": [
+        "email"
+       ],
+       "template": "reviewRequested",
+       "to": [
+        "reviewer"
+       ]
+      }
+     ]
+    },
+    {
+     "t": "stage_ready",
+     "entryEpoch": 1,
+     "slaMs": 259200000
+    },
+    {
+     "t": "applied",
+     "updateId": "op-submit",
+     "view": {
+      "state": {
+       "stage": "review",
+       "status": "submitted",
+       "pendingRole": "reviewer",
+       "tracks": {
+        "visibility": "private"
+       }
+      },
+      "sequence": 1,
+      "completed": false,
+      "nextActions": [
+       "publish",
+       "escalate"
+      ],
+      "slaArmed": true,
+      "stepResults": {
+       "0:0": {
+        "ref": "prepareDraft",
+        "kind": "system",
+        "status": "completed",
+        "entryEpoch": 0,
+        "output": "system:prepareDraft"
+       },
+       "0:1": {
+        "ref": "reviewDraft",
+        "kind": "ai",
+        "status": "completed",
+        "entryEpoch": 0,
+        "output": "ai:reviewDraft",
+        "gateDecision": {
+         "outcome": "human"
+        }
+       },
+       "0:3": {
+        "ref": "fanOut",
+        "kind": "orchestrate",
+        "status": "completed",
+        "entryEpoch": 0,
+        "tasks": [
+         {
+          "id": "t1",
+          "agent": "coder",
+          "status": "completed"
+         },
+         {
+          "id": "t2",
+          "agent": "tester",
+          "status": "completed"
+         }
+        ],
+        "output": {
+         "merged": 2
+        }
+       }
+      }
+     }
+    },
+    {
+     "t": "sla_notification",
+     "operationKey": "sla:1",
+     "template": "supervisor",
+     "channels": []
+    },
+    {
+     "t": "command_resolved",
+     "origin": "sla",
+     "actorId": "system"
+    },
+    {
+     "t": "transition",
+     "operationId": "sla:1",
+     "origin": "sla",
+     "sequence": 2,
+     "command": {
+      "action": "publish",
+      "actorId": "system"
+     },
+     "previousState": {
+      "stage": "review",
+      "status": "submitted",
+      "pendingRole": "reviewer",
+      "tracks": {
+       "visibility": "private"
+      }
+     },
+     "nextState": {
+      "stage": "published",
+      "status": "approved",
+      "pendingRole": null,
+      "tracks": {
+       "visibility": "public"
+      }
+     },
+     "transition": {
+      "action": "publish",
+      "fromStage": "review",
+      "nextStage": "published",
+      "status": "approved",
+      "pendingRole": null,
+      "trackUpdates": {
+       "visibility": "public"
+      }
+     },
+     "notifications": [
+      {
+       "channels": [
+        "email"
+       ],
+       "template": "published"
+      }
+     ]
+    },
+    {
+     "t": "completed",
+     "id": "profile-sla-fire"
+    },
+    {
+     "t": "final_view",
+     "view": {
+      "state": {
+       "stage": "published",
+       "status": "approved",
+       "pendingRole": null,
+       "tracks": {
+        "visibility": "public"
+       }
+      },
+      "sequence": 2,
+      "completed": true,
+      "nextActions": [],
+      "slaArmed": false,
+      "stepResults": {
+       "0:0": {
+        "ref": "prepareDraft",
+        "kind": "system",
+        "status": "completed",
+        "entryEpoch": 0,
+        "output": "system:prepareDraft"
+       },
+       "0:1": {
+        "ref": "reviewDraft",
+        "kind": "ai",
+        "status": "completed",
+        "entryEpoch": 0,
+        "output": "ai:reviewDraft",
+        "gateDecision": {
+         "outcome": "human"
+        }
+       },
+       "0:3": {
+        "ref": "fanOut",
+        "kind": "orchestrate",
+        "status": "completed",
+        "entryEpoch": 0,
+        "tasks": [
+         {
+          "id": "t1",
+          "agent": "coder",
+          "status": "completed"
+         },
+         {
+          "id": "t2",
+          "agent": "tester",
+          "status": "completed"
+         }
+        ],
+        "output": {
+         "merged": 2
+        }
+       }
+      }
+     }
+    }
+   ],
+   "intents": [
+    {
+     "operationKey": "sla:1",
+     "template": "supervisor",
+     "channels": []
+    }
+   ],
+   "orchestration": {
+    "planCalls": 1,
+    "started": [
+     "t1",
+     "t2"
+    ],
+    "synthesized": [
+     [
+      {
+       "id": "t1",
+       "status": "completed"
+      },
+      {
+       "id": "t2",
+       "status": "completed"
+      }
+     ]
+    ]
+   },
+   "durable": {
+    "resumed": true,
+    "events": [
+     {
+      "t": "system_step",
+      "entryEpoch": 0,
+      "stepIndex": 0,
+      "ref": "prepareDraft"
+     },
+     {
+      "t": "ai_step",
+      "entryEpoch": 0,
+      "stepIndex": 1,
+      "ref": "reviewDraft"
+     },
+     {
+      "t": "command_resolved",
+      "origin": "human"
+     },
+     {
+      "t": "transition",
+      "operationId": "op-submit",
+      "origin": "human",
+      "sequence": 1,
+      "command": {
+       "action": "submit",
+       "actorId": "employee-1"
+      },
+      "previousState": {
+       "stage": "draft",
+       "status": "pending",
+       "pendingRole": "author",
+       "tracks": {
+        "visibility": "private"
+       }
+      },
+      "nextState": {
+       "stage": "review",
+       "status": "submitted",
+       "pendingRole": "reviewer",
+       "tracks": {
+        "visibility": "private"
+       }
+      },
+      "transition": {
+       "action": "submit",
+       "fromStage": "draft",
+       "nextStage": "review",
+       "status": "submitted",
+       "pendingRole": "reviewer",
+       "trackUpdates": {
+        "visibility": "private"
+       }
+      },
+      "notifications": [
+       {
+        "channels": [
+         "email"
+        ],
+        "template": "reviewRequested",
+        "to": [
+         "reviewer"
+        ]
+       }
+      ]
+     },
+     {
+      "t": "stage_ready",
+      "entryEpoch": 1,
+      "slaMs": 259200000
+     },
+     {
+      "t": "applied",
+      "updateId": "op-submit",
+      "view": {
+       "state": {
+        "stage": "review",
+        "status": "submitted",
+        "pendingRole": "reviewer",
+        "tracks": {
+         "visibility": "private"
+        }
+       },
+       "sequence": 1,
+       "completed": false,
+       "nextActions": [
+        "publish",
+        "escalate"
+       ],
+       "slaArmed": true,
+       "stepResults": {
+        "0:0": {
+         "ref": "prepareDraft",
+         "kind": "system",
+         "status": "completed",
+         "entryEpoch": 0,
+         "output": "system:prepareDraft"
+        },
+        "0:1": {
+         "ref": "reviewDraft",
+         "kind": "ai",
+         "status": "completed",
+         "entryEpoch": 0,
+         "output": "ai:reviewDraft",
+         "gateDecision": {
+          "outcome": "human"
+         }
+        },
+        "0:3": {
+         "ref": "fanOut",
+         "kind": "orchestrate",
+         "status": "completed",
+         "entryEpoch": 0,
+         "tasks": [
+          {
+           "id": "t1",
+           "agent": "coder",
+           "status": "completed"
+          },
+          {
+           "id": "t2",
+           "agent": "tester",
+           "status": "completed"
+          }
+         ],
+         "output": {
+          "merged": 2
+         }
+        }
+       }
+      }
+     },
+     {
+      "t": "sla_notification",
+      "operationKey": "sla:1",
+      "template": "supervisor",
+      "channels": []
+     },
+     {
+      "t": "command_resolved",
+      "origin": "sla",
+      "actorId": "system"
+     },
+     {
+      "t": "transition",
+      "operationId": "sla:1",
+      "origin": "sla",
+      "sequence": 2,
+      "command": {
+       "action": "publish",
+       "actorId": "system"
+      },
+      "previousState": {
+       "stage": "review",
+       "status": "submitted",
+       "pendingRole": "reviewer",
+       "tracks": {
+        "visibility": "private"
+       }
+      },
+      "nextState": {
+       "stage": "published",
+       "status": "approved",
+       "pendingRole": null,
+       "tracks": {
+        "visibility": "public"
+       }
+      },
+      "transition": {
+       "action": "publish",
+       "fromStage": "review",
+       "nextStage": "published",
+       "status": "approved",
+       "pendingRole": null,
+       "trackUpdates": {
+        "visibility": "public"
+       }
+      },
+      "notifications": [
+       {
+        "channels": [
+         "email"
+        ],
+        "template": "published"
+       }
+      ]
+     },
+     {
+      "t": "completed",
+      "id": "profile-sla-fire"
+     },
+     {
+      "t": "final_view",
+      "view": {
+       "state": {
+        "stage": "published",
+        "status": "approved",
+        "pendingRole": null,
+        "tracks": {
+         "visibility": "public"
+        }
+       },
+       "sequence": 2,
+       "completed": true,
+       "nextActions": [],
+       "slaArmed": false,
+       "stepResults": {
+        "0:0": {
+         "ref": "prepareDraft",
+         "kind": "system",
+         "status": "completed",
+         "entryEpoch": 0,
+         "output": "system:prepareDraft"
+        },
+        "0:1": {
+         "ref": "reviewDraft",
+         "kind": "ai",
+         "status": "completed",
+         "entryEpoch": 0,
+         "output": "ai:reviewDraft",
+         "gateDecision": {
+          "outcome": "human"
+         }
+        },
+        "0:3": {
+         "ref": "fanOut",
+         "kind": "orchestrate",
+         "status": "completed",
+         "entryEpoch": 0,
+         "tasks": [
+          {
+           "id": "t1",
+           "agent": "coder",
+           "status": "completed"
+          },
+          {
+           "id": "t2",
+           "agent": "tester",
+           "status": "completed"
+          }
+         ],
+         "output": {
+          "merged": 2
+         }
+        }
+       }
+      }
+     }
+    ],
+    "orchestration": {
+     "planCalls": 1,
+     "started": [
+      "t1",
+      "t2"
+     ],
+     "synthesized": [
+      [
+       {
+        "id": "t1",
+        "status": "completed"
+       },
+       {
+        "id": "t2",
+        "status": "completed"
+       }
+      ]
+     ]
+    }
+   }
+  }
+ ]
+}
