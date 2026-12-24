@@ -1,0 +1,345 @@
+{
+  "format": "flowkit.kernel-vector/v1",
+  "cases": [
+    {
+      "id": "canonical-json-keys-and-arrays",
+      "kind": "canonical-json",
+      "input": { "b": 1, "a": [2, { "z": true, "y": null }], "é": "x", "😀": "y" },
+      "expect": "{\"a\":[2,{\"y\":null,\"z\":true}],\"b\":1,\"é\":\"x\",\"😀\":\"y\"}"
+    },
+    {
+      "id": "canonical-json-number-rendering",
+      "kind": "canonical-json",
+      "input": { "large": 1e21, "negativeZero": 0, "fraction": 1.5 },
+      "expect": "{\"fraction\":1.5,\"large\":1e+21,\"negativeZero\":0}"
+    },
+    {
+      "id": "initial-state",
+      "kind": "initial-state",
+      "definition": {
+        "id": "review-flow",
+        "version": 1,
+        "roles": ["author", "reviewer"],
+        "initialStage": "draft",
+        "stages": {
+          "draft": {
+            "pendingRole": "author",
+            "actions": {
+              "submit": {
+                "to": "review",
+                "kind": "human",
+                "policy": "allowSubmit",
+                "guards": ["guardOpen"]
+              }
+            }
+          },
+          "review": {
+            "pendingRole": "reviewer",
+            "actions": {
+              "return": { "to": "draft", "kind": "human", "policy": "allowReturn" },
+              "approve": {
+                "to": "done",
+                "kind": "human",
+                "policy": "denyApprove",
+                "guards": ["guardClosed"]
+              }
+            }
+          },
+          "done": { "final": true }
+        }
+      },
+      "expect": {
+        "stage": "draft",
+        "status": "pending",
+        "pendingRole": "author",
+        "tracks": {}
+      }
+    },
+    {
+      "id": "legal-submit",
+      "kind": "transition",
+      "definition": {
+        "id": "review-flow",
+        "version": 1,
+        "roles": ["author", "reviewer"],
+        "initialStage": "draft",
+        "stages": {
+          "draft": {
+            "pendingRole": "author",
+            "actions": {
+              "submit": {
+                "to": "review",
+                "kind": "human",
+                "policy": "allowSubmit",
+                "guards": ["guardOpen"]
+              }
+            }
+          },
+          "review": {
+            "pendingRole": "reviewer",
+            "actions": {
+              "return": { "to": "draft", "kind": "human", "policy": "allowReturn" },
+              "approve": {
+                "to": "done",
+                "kind": "human",
+                "policy": "denyApprove",
+                "guards": ["guardClosed"]
+              }
+            }
+          },
+          "done": { "final": true }
+        }
+      },
+      "state": { "stage": "draft", "status": "pending", "pendingRole": "author", "tracks": {} },
+      "command": { "action": "submit", "actorId": "author-1" },
+      "context": {
+        "subject": { "id": "doc-1" },
+        "facts": { "ready": true },
+        "actor": { "id": "author-1", "roles": ["author"] },
+        "policies": { "allowSubmit": true },
+        "guards": { "guardOpen": true }
+      },
+      "expect": {
+        "ok": true,
+        "state": { "stage": "review", "status": "pending", "pendingRole": "reviewer", "tracks": {} },
+        "transition": {
+          "action": "submit",
+          "fromStage": "draft",
+          "nextStage": "review",
+          "status": "pending",
+          "pendingRole": "reviewer",
+          "trackUpdates": {}
+        }
+      }
+    },
+    {
+      "id": "return-to-original-stage",
+      "kind": "transition",
+      "definition": {
+        "id": "review-flow",
+        "version": 1,
+        "roles": ["author", "reviewer"],
+        "initialStage": "draft",
+        "stages": {
+          "draft": {
+            "pendingRole": "author",
+            "actions": {
+              "submit": {
+                "to": "review",
+                "kind": "human",
+                "policy": "allowSubmit",
+                "guards": ["guardOpen"]
+              }
+            }
+          },
+          "review": {
+            "pendingRole": "reviewer",
+            "actions": {
+              "return": { "to": "draft", "kind": "human", "policy": "allowReturn" },
+              "approve": {
+                "to": "done",
+                "kind": "human",
+                "policy": "denyApprove",
+                "guards": ["guardClosed"]
+              }
+            }
+          },
+          "done": { "final": true }
+        }
+      },
+      "state": { "stage": "review", "status": "pending", "pendingRole": "reviewer", "tracks": {} },
+      "command": { "action": "return", "actorId": "reviewer-1" },
+      "context": {
+        "policies": { "allowReturn": true },
+        "guards": {}
+      },
+      "expect": {
+        "ok": true,
+        "state": { "stage": "draft", "status": "pending", "pendingRole": "author", "tracks": {} },
+        "transition": {
+          "action": "return",
+          "fromStage": "review",
+          "nextStage": "draft",
+          "status": "pending",
+          "pendingRole": "author",
+          "trackUpdates": {}
+        }
+      }
+    },
+    {
+      "id": "missing-guard",
+      "kind": "transition",
+      "definition": {
+        "id": "review-flow",
+        "version": 1,
+        "roles": ["author", "reviewer"],
+        "initialStage": "draft",
+        "stages": {
+          "draft": {
+            "pendingRole": "author",
+            "actions": {
+              "submit": {
+                "to": "review",
+                "kind": "human",
+                "policy": "allowSubmit",
+                "guards": ["guardOpen"]
+              }
+            }
+          },
+          "review": { "pendingRole": "reviewer" },
+          "done": { "final": true }
+        }
+      },
+      "state": { "stage": "draft", "status": "pending", "pendingRole": "author", "tracks": {} },
+      "command": { "action": "submit" },
+      "context": {
+        "policies": { "allowSubmit": true },
+        "guards": {}
+      },
+      "expect": { "ok": false, "error": "MissingGuardError" }
+    },
+    {
+      "id": "policy-denial",
+      "kind": "transition",
+      "definition": {
+        "id": "review-flow",
+        "version": 1,
+        "roles": ["author", "reviewer"],
+        "initialStage": "draft",
+        "stages": {
+          "draft": {
+            "pendingRole": "author",
+            "actions": {
+              "submit": {
+                "to": "review",
+                "kind": "human",
+                "policy": "allowSubmit",
+                "guards": ["guardOpen"]
+              }
+            }
+          },
+          "review": { "pendingRole": "reviewer" },
+          "done": { "final": true }
+        }
+      },
+      "state": { "stage": "draft", "status": "pending", "pendingRole": "author", "tracks": {} },
+      "command": { "action": "submit" },
+      "context": {
+        "policies": { "allowSubmit": false },
+        "guards": { "guardOpen": true }
+      },
+      "expect": { "ok": false, "error": "AuthorizationRejectionError" }
+    },
+    {
+      "id": "guard-denial",
+      "kind": "transition",
+      "definition": {
+        "id": "review-flow",
+        "version": 1,
+        "roles": ["author", "reviewer"],
+        "initialStage": "draft",
+        "stages": {
+          "draft": {
+            "pendingRole": "author",
+            "actions": {
+              "submit": {
+                "to": "review",
+                "kind": "human",
+                "policy": "allowSubmit",
+                "guards": ["guardOpen"]
+              }
+            }
+          },
+          "review": { "pendingRole": "reviewer" },
+          "done": { "final": true }
+        }
+      },
+      "state": { "stage": "draft", "status": "pending", "pendingRole": "author", "tracks": {} },
+      "command": { "action": "submit" },
+      "context": {
+        "policies": { "allowSubmit": true },
+        "guards": { "guardOpen": false }
+      },
+      "expect": { "ok": false, "error": "GuardRejectionError" }
+    },
+    {
+      "id": "illegal-action",
+      "kind": "transition",
+      "definition": {
+        "id": "review-flow",
+        "version": 1,
+        "roles": ["author", "reviewer"],
+        "initialStage": "draft",
+        "stages": {
+          "draft": {
+            "pendingRole": "author",
+            "actions": {
+              "submit": {
+                "to": "review",
+                "kind": "human",
+                "policy": "allowSubmit",
+                "guards": ["guardOpen"]
+              }
+            }
+          },
+          "review": { "pendingRole": "reviewer" },
+          "done": { "final": true }
+        }
+      },
+      "state": { "stage": "draft", "status": "pending", "pendingRole": "author", "tracks": {} },
+      "command": { "action": "approve" },
+      "context": {},
+      "expect": { "ok": false, "error": "InvalidTransitionError" }
+    },
+    {
+      "id": "canonical-json-ecmascript-number-parity",
+      "kind": "canonical-json",
+      "input": [1.0, 1e-7, -1e-6, 1e21, 9007199254740993],
+      "expect": "[1,1e-7,-0.000001,1e+21,9007199254740992]"
+    },
+    {
+      "id": "explicit-null-pending-role-clears",
+      "kind": "transition",
+      "definition": {
+        "id": "pending-role-clear",
+        "version": 1,
+        "roles": ["author", "reviewer"],
+        "initialStage": "draft",
+        "stages": {
+          "draft": {
+            "pendingRole": "author",
+            "actions": { "handoff": { "to": "review", "pendingRole": null } }
+          },
+          "review": { "pendingRole": "reviewer" }
+        }
+      },
+      "state": { "stage": "draft", "status": "pending", "pendingRole": "author", "tracks": {} },
+      "command": { "action": "handoff" },
+      "expect": {
+        "ok": true,
+        "state": { "stage": "review", "status": "pending", "pendingRole": null, "tracks": {} },
+        "transition": {
+          "action": "handoff",
+          "fromStage": "draft",
+          "nextStage": "review",
+          "status": "pending",
+          "pendingRole": null,
+          "trackUpdates": {}
+        }
+      }
+    },
+    {
+      "id": "shared-snapshot-hash",
+      "kind": "snapshot-hash",
+      "input": { "b": 1, "a": [2] },
+      "expect": "sha256:63c9663de90ee828bbda6cd9acf02d0c653986c1ec25aa239920641edc9a1de5"
+    },
+    {
+      "id": "shared-snapshot-tamper",
+      "kind": "snapshot-tamper",
+      "input": { "b": 1, "a": [2] },
+      "altered": { "b": 1, "a": [3] },
+      "expect": false
+    }
+  ]
+}

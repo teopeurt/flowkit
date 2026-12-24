@@ -1,4 +1,4 @@
-export const FLOWKIT_TEMPORAL_VERSION = '1.2.0';
+export const FLOWKIT_TEMPORAL_VERSION = '1.3.0';
 
 export { createFlowkitTemporalRuntime } from './consumer-runtime';
 

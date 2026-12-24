@@ -21,9 +21,18 @@ This repository is Apache-2.0 licensed source. The packages install from the pub
 └── @teopeurt/flowkit-temporal  Temporal runtime (uses core and consumer)
 @teopeurt/flowkit-notify     notification planning and delivery contracts
 @teopeurt/flowkit-auth       authentication and authorization contracts
+@teopeurt/flowkit-cloudflare private local Cloudflare Workflows adapter (unreleased)
 ```
 
 See [package contracts](docs/package-contracts.md) and the [architecture](docs/architecture.md) for the supported entry points and boundaries.
+
+The durable execution contract, capability matrix, exact adapter examples, local CI gates, migration
+guidance, recovery rules, and backend limits are documented in [Durable execution](docs/durable-execution.md).
+The native Rust crates (`crates/flowkit-*`, version 1.3.0, unpublished workspace crates) are covered
+in [Native Rust durable runtime](docs/durable-execution-rust.md), including runnable SQLite and
+PostgreSQL examples.
+The Cloudflare adapter is currently a private, unreleased package; its local Miniflare coverage is not
+evidence of hosted Cloudflare verification.
 
 ## Install
 

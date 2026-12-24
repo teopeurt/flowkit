@@ -1,4 +1,4 @@
-import { flowSchema } from '@teopeurt/flowkit-core';
+import { durableDefinitionSchema, flowSchema } from '@teopeurt/flowkit-core';
 import { zodToJsonSchema } from 'zod-to-json-schema';
 
 /**
@@ -9,6 +9,9 @@ import { zodToJsonSchema } from 'zod-to-json-schema';
 export const FLOW_DEFINITION_SCHEMA_DRAFT = 'http://json-schema.org/draft-07/schema#' as const;
 
 export const FLOW_DEFINITION_SCHEMA_RELATIVE_PATH = 'schema/flowdefinition.schema.json' as const;
+
+export const FLOW_DURABLE_DEFINITION_SCHEMA_RELATIVE_PATH =
+  'schema/durable-definition.schema.json' as const;
 
 /**
  * Deterministic: identical `flowSchema` input always serialises to identical bytes.
@@ -48,4 +51,31 @@ export function buildFlowDefinitionSchema(): Record<string, unknown> {
 /** The canonical on-disk form: two-space indentation with a trailing newline. */
 export function serializeFlowDefinitionSchema(): string {
   return `${JSON.stringify(buildFlowDefinitionSchema(), null, 2)}\n`;
+}
+
+export function buildDurableDefinitionSchema(): Record<string, unknown> {
+  const generated = zodToJsonSchema(durableDefinitionSchema, {
+    target: 'jsonSchema7',
+    $refStrategy: 'none',
+  }) as Record<string, unknown>;
+
+  if ('$ref' in generated || 'definitions' in generated || '$defs' in generated) {
+    throw new Error(
+      'Emitted durable definition schema is not self-contained; expected every sub-schema to be inlined.',
+    );
+  }
+
+  const { $schema: _discarded, ...body } = generated;
+
+  return {
+    $schema: FLOW_DEFINITION_SCHEMA_DRAFT,
+    title: 'DurableDefinition',
+    description:
+      'A strict versioned FlowKit durable execution definition. Generated from @teopeurt/flowkit-core durableDefinitionSchema; do not edit by hand.',
+    ...body,
+  };
+}
+
+export function serializeDurableDefinitionSchema(): string {
+  return `${JSON.stringify(buildDurableDefinitionSchema(), null, 2)}\n`;
 }

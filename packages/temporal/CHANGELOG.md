@@ -1,5 +1,13 @@
 # @teopeurt/flowkit-temporal
 
+## 1.3.0
+
+### Patch Changes
+
+- Updated dependencies [f86dca5]
+  - @teopeurt/flowkit-core@1.3.0
+  - @teopeurt/flowkit-consumer@1.3.0
+
 ## 1.2.0
 
 ### Patch Changes

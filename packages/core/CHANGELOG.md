@@ -1,5 +1,11 @@
 # @teopeurt/flowkit-core
 
+## 1.3.0
+
+### Minor Changes
+
+- f86dca5: Add database-agnostic durable execution contracts and canonical fixtures, a native Rust kernel and runtime with PostgreSQL and SQLite stores, and a private local Cloudflare Workflows adapter.
+
 ## 1.2.0
 
 No changes in this release.

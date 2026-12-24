@@ -14,7 +14,7 @@
  * is written down and how it is checked before it reaches a worker bundle.
  */
 
-export const FLOWKIT_DEFINITIONS_VERSION = '1.2.0';
+export const FLOWKIT_DEFINITIONS_VERSION = '1.3.0';
 
 /**
  * Path of the shipped JSON Schema, relative to this package's root. Resolve it against the
@@ -22,6 +22,19 @@ export const FLOWKIT_DEFINITIONS_VERSION = '1.2.0';
  * `node_modules/@teopeurt/flowkit-definitions/schema/flowdefinition.schema.json`).
  */
 export const FLOW_DEFINITION_SCHEMA_PATH = 'schema/flowdefinition.schema.json' as const;
+
+export const FLOW_DURABLE_DEFINITION_SCHEMA_PATH =
+  'schema/durable-definition.schema.json' as const;
+
+export {
+  DurableDefinitionFileError,
+  DurableDefinitionYamlError,
+  loadDurableFlowFile,
+  parseDurableFlowYaml,
+} from './durable';
+export type {
+  DurableDefinitionYamlIssue,
+} from './durable';
 
 export {
   FlowDefinitionFileError,

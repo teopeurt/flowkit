@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 export const forbiddenPublishSpec = /^(?:workspace:|file:|link:|portal:)/;
 const groups = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'] as const;
 
-type Manifest = { name: string; version: string; [key: string]: unknown };
+type Manifest = { name: string; version: string; private?: boolean; [key: string]: unknown };
 
 export function assertPublishableManifest(manifest: Manifest, siblingVersions: Map<string, string>): void {
   for (const group of groups) {
@@ -36,9 +36,10 @@ async function main() {
   const manifests = await Promise.all(dirs.map(async d => JSON.parse(await readFile(join(root, 'packages', d, 'package.json'), 'utf8')) as Manifest));
   const versions = new Map(manifests.map(m => [m.name, m.version]));
   for (const m of manifests) assertPublishableManifest(m, versions);
+  const publishable = manifests.filter(m => m.private !== true);
   const destination = await mkdtemp(join(tmpdir(), 'flowkit-publish-shape-'));
   try {
-    for (const m of manifests) {
+    for (const m of publishable) {
       const dir = join(root, 'packages', m.name.replace('@teopeurt/flowkit-', ''));
       await command(['npm', 'pack', '--json', '--pack-destination', destination], dir);
       const files = (await readdir(destination)).filter(f => f.endsWith('.tgz'));
@@ -48,7 +49,7 @@ async function main() {
       assertPublishableManifest(packed, versions);
     }
   } finally { await rm(destination, { recursive: true, force: true }); }
-  console.log(`publishable manifests passed for ${manifests.length} packages`);
+  console.log(`publishable manifests passed for ${publishable.length} packages; skipped ${manifests.length - publishable.length} private package(s)`);
 }
 
 if (import.meta.main) await main();
