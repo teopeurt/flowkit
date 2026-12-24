@@ -289,7 +289,7 @@ defmodule FlowkitExec.FlowDefinition do
   driver commits the snapshot between advances, so a reload resumes at the
   exact same step without re-running committed work.
   """
-  @spec advance(t()) :: {:cont, t()} | {:parked, t()} | {:abort, t(), String.t()}
+  @spec advance(t()) :: {:cont, t()} | {:parked, t()} | {:abort, t(), term()}
   def advance(%__MODULE__{cursor: nil, commands: []} = engine), do: {:parked, engine}
 
   def advance(%__MODULE__{cursor: nil} = engine) do
