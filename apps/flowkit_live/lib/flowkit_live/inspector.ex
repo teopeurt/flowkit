@@ -17,6 +17,150 @@ defmodule FlowkitLive.Inspector do
 
   @forbidden "/forbidden"
   @page_limit 50
+  @statuses ["Running", "Waiting", "Completed", "Failed", "Cancelled"]
+  @max_limit 50
+  @max_bigint 9_223_372_036_854_775_807
+
+  @inspector_css """
+  .inspector__nav {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem 1rem;
+    margin-bottom: 0.75rem;
+  }
+  .inspector__nav .link {
+    white-space: nowrap;
+  }
+  .inspector .filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.6rem;
+    margin: 0 0 1rem;
+    padding: 0;
+  }
+  .inspector .filters .filter {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: auto;
+    max-width: 100%;
+    margin: 0;
+    padding: 0.4rem 0.85rem;
+    line-height: 1.2;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--text);
+    text-decoration: none;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+  .inspector .filters .filter--active {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: #ffffff;
+    font-weight: 700;
+  }
+  .inspector .run-list {
+    gap: 0.65rem;
+  }
+  .inspector .run-list__item {
+    display: grid;
+    grid-template-columns: minmax(6rem, 12rem) minmax(0, 1fr) minmax(0, 16rem);
+    gap: 0.35rem 1rem;
+    align-items: start;
+    justify-content: initial;
+  }
+  .inspector .run-list__item .run-link {
+    grid-column: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+  .inspector .run-list__item .run-meta {
+    grid-column: 2;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+  .inspector .run-list__item .run-wait {
+    grid-column: 3;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+  .inspector .run-wait {
+    color: var(--muted);
+    font-size: 0.9rem;
+  }
+  .inspector .paging {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+    margin-top: 1rem;
+  }
+  .inspector .definition-meta,
+  .inspector .definition-list__item,
+  .inspector .facts dd,
+  .inspector .stage__name,
+  .inspector .workflow-stage__name,
+  .inspector .steps,
+  .inspector .transitions,
+  .inspector .visits,
+  .inspector .panel__meta,
+  .inspector h3 {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+  .inspector .trace-table {
+    display: table;
+    width: 100%;
+    max-width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+    margin-top: 0.5rem;
+  }
+  .inspector .trace-table th,
+  .inspector .trace-table td {
+    text-align: left;
+    vertical-align: top;
+    min-width: 0;
+    padding: 0.4rem 0.5rem;
+    border-top: 1px solid var(--border);
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+  .inspector .trace-table th {
+    color: var(--muted);
+    font-weight: 650;
+  }
+  .inspector .trace-table th:first-child,
+  .inspector .trace-table td:first-child {
+    width: 4rem;
+  }
+  @media (max-width: 640px) {
+    .inspector .filters .filter {
+      flex: 0 1 auto;
+    }
+    .inspector .run-list__item {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0.3rem;
+    }
+    .inspector .run-list__item .run-link,
+    .inspector .run-list__item .run-meta,
+    .inspector .run-list__item .run-wait {
+      grid-column: 1;
+    }
+    .inspector .trace-table th,
+    .inspector .trace-table td {
+      padding: 0.35rem 0.25rem;
+    }
+  }
+  """
 
   @impl true
   def mount(_params, session, socket) do
@@ -58,6 +202,7 @@ defmodule FlowkitLive.Inspector do
   def render(assigns) do
     ~H"""
     <main id="flowkit-inspector" class="inspector">
+      {inspector_css()}
       <header class="inspector__header">
         <div>
           <p class="inspector__eyebrow">FlowKit</p>
@@ -107,7 +252,16 @@ defmodule FlowkitLive.Inspector do
         role="status"
         class="notice"
       >
-        Run view is not available. Choose a statechart or workflow view.
+        Run view is not available. Choose a statechart, workflow, or trace view.
+      </p>
+
+      <p
+        :if={@page == :index and @trace_error != nil}
+        id="trace-unavailable"
+        role="alert"
+        class="notice"
+      >
+        {trace_error_message(@trace_error)}
       </p>
 
       <p
@@ -164,6 +318,10 @@ defmodule FlowkitLive.Inspector do
           <a class="link" href={overlay_href(@base_path, @row.id, "workflow")}>
             Workflow overlay
           </a>
+          &middot;
+          <a class="link" href={overlay_href(@base_path, @row.id, "trace")}>
+            Trace view
+          </a>
         </p>
       </section>
 
@@ -172,6 +330,56 @@ defmodule FlowkitLive.Inspector do
           <h2 id="runs-heading">Runs</h2>
           <p class="panel__meta">{length(@rows)} in scope</p>
         </div>
+        <nav id="run-filters" aria-label="Filter runs by status" class="filters">
+          <a
+            id="filter-all"
+            class={filter_class(@selected_status, nil)}
+            aria-current={filter_current(@selected_status, nil)}
+            href={list_href(@base_path, nil, nil, @selected_limit)}
+          >
+            All
+          </a>
+          <a
+            id="filter-running"
+            class={filter_class(@selected_status, "Running")}
+            aria-current={filter_current(@selected_status, "Running")}
+            href={list_href(@base_path, "Running", nil, @selected_limit)}
+          >
+            Running
+          </a>
+          <a
+            id="filter-waiting"
+            class={filter_class(@selected_status, "Waiting")}
+            aria-current={filter_current(@selected_status, "Waiting")}
+            href={list_href(@base_path, "Waiting", nil, @selected_limit)}
+          >
+            Waiting
+          </a>
+          <a
+            id="filter-completed"
+            class={filter_class(@selected_status, "Completed")}
+            aria-current={filter_current(@selected_status, "Completed")}
+            href={list_href(@base_path, "Completed", nil, @selected_limit)}
+          >
+            Completed
+          </a>
+          <a
+            id="filter-failed"
+            class={filter_class(@selected_status, "Failed")}
+            aria-current={filter_current(@selected_status, "Failed")}
+            href={list_href(@base_path, "Failed", nil, @selected_limit)}
+          >
+            Failed
+          </a>
+          <a
+            id="filter-cancelled"
+            class={filter_class(@selected_status, "Cancelled")}
+            aria-current={filter_current(@selected_status, "Cancelled")}
+            href={list_href(@base_path, "Cancelled", nil, @selected_limit)}
+          >
+            Cancelled
+          </a>
+        </nav>
         <p :if={@rows == []} id="run-empty" role="status" class="empty">
           No runs in your authorized namespace.
         </p>
@@ -179,10 +387,39 @@ defmodule FlowkitLive.Inspector do
           <li :for={row <- @rows} id={"run-#{row.id}"} class="run-list__item">
             <a class="run-link" href={run_href(@base_path, row.id)}>{row.id}</a>
             <span class="run-meta">
-              {row.status} &middot; revision {row.revision} &middot; {format_time(row.updated_at)}
+              {row.status} &middot; stage {row.stage || "—"} &middot; revision {row.revision} &middot; {format_time(row.updated_at)}
+            </span>
+            <span
+              :if={wait_summary(row) != nil}
+              id={"run-wait-#{row.id}"}
+              class="run-wait"
+            >
+              {wait_summary(row)}
             </span>
           </li>
         </ul>
+        <nav
+          :if={@next_cursor != nil or @selected_cursor != nil}
+          id="run-paging"
+          aria-label="Run list pages"
+          class="paging"
+        >
+          <a
+            :if={@next_cursor != nil}
+            id="next-page"
+            class="link"
+            href={list_href(@base_path, @selected_status, @next_cursor, @selected_limit)}
+          >
+            Next page
+          </a>
+          <a
+            id="page-reset"
+            class="link"
+            href={list_href(@base_path, @selected_status, nil, @selected_limit)}
+          >
+            Page one
+          </a>
+        </nav>
       </section>
 
       <section
@@ -407,6 +644,126 @@ defmodule FlowkitLive.Inspector do
             model={@overlay_detail.model}
             marks={@overlay_detail.marks}
           />
+        </section>
+      </section>
+
+      <section
+        :if={@trace_detail}
+        id="run-trace"
+        class="panel"
+        aria-labelledby="trace-heading"
+      >
+        <div class="panel__header">
+          <h2 id="trace-heading">Run trace</h2>
+          <a class="link" href={run_href(@base_path, @trace_detail.run_id)}>Back to run</a>
+        </div>
+        <p class="panel__meta">
+          Durable history and interpreter transitions are separate sequences and are never merged.
+        </p>
+        <dl class="facts">
+          <div class="facts__row">
+            <dt>Run</dt>
+            <dd id="trace-run-id">{@trace_detail.run_id}</dd>
+          </div>
+          <div class="facts__row">
+            <dt>Definition</dt>
+            <dd id="trace-definition-id">{@trace_detail.pin.definition_id}</dd>
+          </div>
+          <div class="facts__row">
+            <dt>Workflow</dt>
+            <dd id="trace-workflow-id">{@trace_detail.pin.workflow_id}</dd>
+          </div>
+          <div class="facts__row">
+            <dt>Version</dt>
+            <dd id="trace-version">{@trace_detail.pin.version}</dd>
+          </div>
+          <div class="facts__row">
+            <dt>Definition hash</dt>
+            <dd id="trace-definition-hash">{@trace_detail.pin.definition_hash}</dd>
+          </div>
+          <div class="facts__row">
+            <dt>Stage</dt>
+            <dd id="trace-stage">{@trace_detail.stage || "—"}</dd>
+          </div>
+          <div class="facts__row">
+            <dt>Entry epoch</dt>
+            <dd id="trace-entry-epoch">{format_epoch(@trace_detail.entry_epoch)}</dd>
+          </div>
+        </dl>
+        <p id="trace-note" class="panel__meta">
+          Trace note: durations and retry attempts are shown only when recorded and are not recorded for this run.
+        </p>
+
+        <section id="trace-history" aria-labelledby="trace-history-heading">
+          <h3 id="trace-history-heading">Durable history (history sequence)</h3>
+          <p :if={@trace_detail.trace.history_truncated?} id="trace-history-truncated" role="status" class="notice">
+            Durable history was truncated to the latest 200 entries.
+          </p>
+          <p
+            :if={@trace_detail.trace.history == []}
+            id="trace-history-empty"
+            role="status"
+            class="empty"
+          >
+            No durable history recorded.
+          </p>
+          <table
+            :if={@trace_detail.trace.history != []}
+            id="trace-history-table"
+            class="trace-table"
+          >
+            <thead>
+              <tr>
+                <th scope="col">seq</th>
+                <th scope="col">Recorded at (UTC)</th>
+                <th scope="col">kind</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr :for={entry <- @trace_detail.trace.history} id={"history-#{entry.seq}"}>
+                <td>{entry.seq}</td>
+                <td>{format_trace_time(entry.at)}</td>
+                <td>{entry.kind}</td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section id="trace-kernel" aria-labelledby="trace-kernel-heading">
+          <h3 id="trace-kernel-heading">Interpreter transitions (kernel event order)</h3>
+          <p :if={@trace_detail.trace.kernel_truncated?} id="trace-kernel-truncated" role="status" class="notice">
+            Interpreter transitions were truncated to the latest 200 entries.
+          </p>
+          <p
+            :if={@trace_detail.trace.kernel_events == []}
+            id="trace-kernel-empty"
+            role="status"
+            class="empty"
+          >
+            No interpreter transitions recorded.
+          </p>
+          <table
+            :if={@trace_detail.trace.kernel_events != []}
+            id="trace-kernel-table"
+            class="trace-table"
+          >
+            <thead>
+              <tr>
+                <th scope="col">seq</th>
+                <th scope="col">action</th>
+                <th scope="col">from → to</th>
+                <th scope="col">status</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr :for={event <- @trace_detail.trace.kernel_events} id={"kernel-event-#{event.seq}"}>
+                <td>{event.seq}</td>
+                <td>{event.action || "—"}</td>
+                <td>{trace_transition(event)}</td>
+                <td>{event.status || "—"}</td>
+              </tr>
+            </tbody>
+          </table>
         </section>
       </section>
     </main>
@@ -654,12 +1011,18 @@ defmodule FlowkitLive.Inspector do
       selected_run: nil,
       selected_view: nil,
       selected_definition: nil,
+      selected_status: nil,
+      selected_cursor: nil,
+      selected_limit: @page_limit,
+      next_cursor: nil,
       base_path: "/",
       definitions: nil,
       definition_detail: nil,
       definition_error: nil,
       overlay_detail: nil,
-      overlay_error: nil
+      overlay_error: nil,
+      trace_detail: nil,
+      trace_error: nil
     )
   end
 
@@ -694,11 +1057,17 @@ defmodule FlowkitLive.Inspector do
       selected_run: nil,
       selected_view: nil,
       selected_definition: nil,
+      selected_status: nil,
+      selected_cursor: nil,
+      selected_limit: @page_limit,
+      next_cursor: nil,
       definitions: nil,
       definition_detail: nil,
       definition_error: nil,
       overlay_detail: nil,
-      overlay_error: nil
+      overlay_error: nil,
+      trace_detail: nil,
+      trace_error: nil
     )
   end
 
@@ -755,6 +1124,13 @@ defmodule FlowkitLive.Inspector do
     end
   end
 
+  defp load(socket, namespace, {:trace, run_id}) do
+    case reader_conn() do
+      {:ok, conn} -> load_reader(socket, conn, namespace, {:trace, run_id})
+      :error -> trace_error(socket, run_id, :unavailable)
+    end
+  end
+
   defp load(socket, namespace, selector) do
     case reader_conn() do
       {:ok, conn} -> load_reader(socket, conn, namespace, selector)
@@ -799,6 +1175,27 @@ defmodule FlowkitLive.Inspector do
     end
   end
 
+  defp load_reader(socket, conn, namespace, {:trace, run_id}) do
+    observe_read()
+
+    case safe_reader(fn -> Reader.definition(conn, namespace, run_id) end) do
+      {:ok, result} ->
+        case validate_overlay(result) do
+          {:ok, pin, stage, entry_epoch, _visits, _definition} ->
+            load_trace_reader(socket, conn, namespace, run_id, pin, stage, entry_epoch)
+
+          :error ->
+            trace_error(socket, run_id, :unavailable)
+        end
+
+      :not_found ->
+        trace_error(socket, run_id, :not_found)
+
+      _failure ->
+        trace_error(socket, run_id, :unavailable)
+    end
+  end
+
   defp load_reader(socket, conn, namespace, {:run, run_id}) do
     observe_read()
 
@@ -837,13 +1234,17 @@ defmodule FlowkitLive.Inspector do
   end
 
   defp load_reader(socket, conn, namespace, nil) do
+    load_reader(socket, conn, namespace, {:list, nil, nil, @page_limit})
+  end
+
+  defp load_reader(socket, conn, namespace, {:list, status, cursor, limit}) do
     observe_read()
 
-    case safe_reader(fn -> Reader.page(conn, namespace, nil, nil, @page_limit) end) do
-      {:ok, returned_rows, _cursor} when is_list(returned_rows) ->
+    case safe_reader(fn -> Reader.overview(conn, namespace, status, cursor, limit) end) do
+      {:ok, returned_rows, next_cursor} when is_list(returned_rows) ->
         rows =
           returned_rows
-          |> Enum.map(&safe_row/1)
+          |> Enum.map(&safe_overview_row/1)
           |> Enum.reject(&is_nil/1)
           |> Enum.uniq_by(& &1.id)
 
@@ -854,7 +1255,11 @@ defmodule FlowkitLive.Inspector do
           rows: rows,
           row: nil,
           error: nil,
-          selected_run: nil
+          selected_run: nil,
+          selected_status: status,
+          selected_cursor: cursor,
+          selected_limit: limit,
+          next_cursor: safe_next_cursor(next_cursor)
         )
 
       _failure ->
@@ -865,8 +1270,47 @@ defmodule FlowkitLive.Inspector do
           rows: nil,
           row: nil,
           error: :unavailable,
-          selected_run: nil
+          selected_run: nil,
+          selected_status: status,
+          selected_cursor: cursor,
+          selected_limit: limit,
+          next_cursor: nil
         )
+    end
+  end
+
+  defp load_trace_reader(socket, conn, namespace, run_id, pin, stage, entry_epoch) do
+    observe_read()
+
+    case safe_reader(fn -> Reader.trace(conn, namespace, run_id) end) do
+      {:ok, trace} ->
+        case validate_trace(trace) do
+          {:ok, validated} ->
+            socket
+            |> reset_content()
+            |> assign(
+              page: :index,
+              selected_run: run_id,
+              selected_view: "trace",
+              trace_detail: %{
+                run_id: run_id,
+                pin: pin,
+                stage: stage,
+                entry_epoch: entry_epoch,
+                trace: validated
+              },
+              trace_error: nil
+            )
+
+          :error ->
+            trace_error(socket, run_id, :unavailable)
+        end
+
+      :not_found ->
+        trace_error(socket, run_id, :not_found)
+
+      _failure ->
+        trace_error(socket, run_id, :unavailable)
     end
   end
 
@@ -942,6 +1386,17 @@ defmodule FlowkitLive.Inspector do
     )
   end
 
+  defp trace_error(socket, run_id, error) do
+    socket
+    |> reset_content()
+    |> assign(
+      page: :index,
+      selected_run: run_id,
+      selected_view: "trace",
+      trace_error: error
+    )
+  end
+
   defp validate_overlay(%{
          pin: %{
            workflow_id: workflow_id,
@@ -971,6 +1426,63 @@ defmodule FlowkitLive.Inspector do
   end
 
   defp validate_overlay(_result), do: :error
+
+  defp validate_trace(%{
+         history: history,
+         kernel_events: kernel_events,
+         history_truncated?: history_truncated?,
+         kernel_truncated?: kernel_truncated?
+       })
+       when is_list(history) and is_list(kernel_events) and is_boolean(history_truncated?) and
+              is_boolean(kernel_truncated?) do
+    if Enum.all?(history, &valid_history_entry?/1) and
+         Enum.all?(kernel_events, &valid_kernel_entry?/1) do
+      {:ok,
+       %{
+         history:
+           history
+           |> Enum.map(&Map.take(&1, [:seq, :at, :kind]))
+           |> Enum.sort_by(& &1.seq),
+         kernel_events:
+           kernel_events
+           |> Enum.map(&Map.take(&1, [:seq, :action, :from, :to, :status]))
+           |> Enum.sort_by(& &1.seq),
+         history_truncated?: history_truncated?,
+         kernel_truncated?: kernel_truncated?
+       }}
+    else
+      :error
+    end
+  end
+
+  defp validate_trace(_trace), do: :error
+
+  defp valid_history_entry?(%{seq: seq, at: at, kind: kind} = entry)
+       when map_size(entry) == 3 and is_integer(seq) and seq >= 0 and is_binary(kind) and
+              byte_size(kind) > 0 do
+    at == nil or (is_integer(at) and at >= 0)
+  end
+
+  defp valid_history_entry?(_entry), do: false
+
+  defp valid_kernel_entry?(
+         %{
+           seq: seq,
+           action: action,
+           from: from,
+           to: to,
+           status: status
+         } = entry
+       )
+       when map_size(entry) == 5 and is_integer(seq) and seq >= 0 do
+    valid_optional_trace_text?(action) and valid_optional_trace_text?(from) and
+      valid_optional_trace_text?(to) and valid_optional_trace_text?(status)
+  end
+
+  defp valid_kernel_entry?(_entry), do: false
+
+  defp valid_optional_trace_text?(nil), do: true
+  defp valid_optional_trace_text?(value), do: is_binary(value) and byte_size(value) > 0
 
   defp valid_identity_text?(value), do: is_binary(value) and byte_size(value) > 0
   defp valid_optional_text?(nil), do: true
@@ -1308,6 +1820,45 @@ defmodule FlowkitLive.Inspector do
 
   defp safe_row(_), do: nil
 
+  defp safe_overview_row(
+         %{
+           id: id,
+           status: status,
+           revision: revision,
+           updated_at: updated_at
+         } = row
+       )
+       when is_binary(id) and is_binary(status) and is_integer(revision) and
+              is_integer(updated_at) do
+    %{
+      id: id,
+      status: status,
+      revision: revision,
+      updated_at: updated_at,
+      stage: optional_text_value(Map.get(row, :stage)),
+      wait_event_type: optional_text_value(Map.get(row, :wait_event_type)),
+      wait_deadline: optional_deadline(Map.get(row, :wait_deadline)),
+      timer_occurrence: optional_text_value(Map.get(row, :timer_occurrence)),
+      timer_deadline: optional_deadline(Map.get(row, :timer_deadline))
+    }
+  end
+
+  defp safe_overview_row(_row), do: nil
+
+  defp optional_text_value(value) when is_binary(value) and byte_size(value) > 0, do: value
+  defp optional_text_value(_value), do: nil
+
+  defp optional_deadline(value) when is_integer(value) and value >= 0, do: value
+  defp optional_deadline(_value), do: nil
+
+  defp safe_next_cursor({updated_at, id})
+       when is_integer(updated_at) and updated_at >= 0 and updated_at <= @max_bigint and
+              is_binary(id) and byte_size(id) > 0 do
+    {updated_at, id}
+  end
+
+  defp safe_next_cursor(_cursor), do: nil
+
   defp selector(params, :definitions) do
     definition_selector =
       case Map.get(params, "id") do
@@ -1329,12 +1880,57 @@ defmodule FlowkitLive.Inspector do
       nil -> {:run, run_id}
       "statechart" -> {:overlay, run_id, "statechart"}
       "workflow" -> {:overlay, run_id, "workflow"}
+      "trace" -> {:trace, run_id}
       _other -> {:invalid_view, run_id}
     end
   end
 
   defp selector(%{"run" => _}, :index), do: :invalid_run
-  defp selector(_params, :index), do: nil
+
+  defp selector(params, :index) when is_map(params) do
+    {:list, list_status(params), list_cursor(params), list_limit(params)}
+  end
+
+  defp selector(_params, :index), do: {:list, nil, nil, @page_limit}
+
+  defp list_status(params) do
+    case Map.get(params, "status") do
+      "All" -> nil
+      status when status in @statuses -> status
+      _other -> nil
+    end
+  end
+
+  defp list_cursor(params) do
+    with cursor when is_binary(cursor) <- Map.get(params, "cursor"),
+         cursor_id when is_binary(cursor_id) <- Map.get(params, "cursor_id"),
+         true <- Regex.match?(~r/\A(0|[1-9][0-9]{0,18})\z/, cursor),
+         {updated_at, ""} when updated_at >= 0 and updated_at <= @max_bigint <-
+           Integer.parse(cursor),
+         true <- valid_cursor_id?(cursor_id) do
+      {updated_at, cursor_id}
+    else
+      _other -> nil
+    end
+  end
+
+  defp valid_cursor_id?(cursor_id) do
+    byte_size(cursor_id) in 1..255 and String.valid?(cursor_id) and
+      :binary.match(cursor_id, <<0>>) == :nomatch
+  end
+
+  defp list_limit(params) do
+    case Map.get(params, "limit") do
+      limit when is_binary(limit) ->
+        case Integer.parse(limit) do
+          {value, ""} when value >= 1 and value <= @max_limit -> value
+          _other -> @page_limit
+        end
+
+      _other ->
+        @page_limit
+    end
+  end
 
   defp selector_from_assign(socket) do
     assigns = socket.assigns
@@ -1362,12 +1958,14 @@ defmodule FlowkitLive.Inspector do
         overlay_selector(run_id, Map.get(assigns, :selected_view))
 
       _other ->
-        nil
+        {:list, Map.get(assigns, :selected_status), Map.get(assigns, :selected_cursor),
+         Map.get(assigns, :selected_limit, @page_limit)}
     end
   end
 
   defp overlay_selector(run_id, "statechart"), do: {:overlay, run_id, "statechart"}
   defp overlay_selector(run_id, "workflow"), do: {:overlay, run_id, "workflow"}
+  defp overlay_selector(run_id, "trace"), do: {:trace, run_id}
   defp overlay_selector(run_id, :invalid), do: {:invalid_view, run_id}
   defp overlay_selector(run_id, _view), do: {:run, run_id}
 
@@ -1382,6 +1980,50 @@ defmodule FlowkitLive.Inspector do
   defp overlay_href(base_path, run_id, view) do
     run_href(base_path, run_id) <> "&view=" <> view
   end
+
+  defp list_href(base_path, status, cursor, limit) do
+    query =
+      []
+      |> append_query("status", status)
+      |> append_cursor(cursor)
+      |> append_limit(limit)
+      |> case do
+        [] ->
+          ""
+
+        params ->
+          "?" <>
+            Enum.map_join(params, "&", fn {key, value} ->
+              URI.encode_www_form(key) <> "=" <> URI.encode_www_form(value)
+            end)
+      end
+
+    base_path <> query
+  end
+
+  defp append_query(params, _key, nil), do: params
+  defp append_query(params, key, value), do: params ++ [{key, value}]
+
+  defp append_cursor(params, {updated_at, id})
+       when is_integer(updated_at) and is_binary(id) do
+    params ++ [{"cursor", Integer.to_string(updated_at)}, {"cursor_id", id}]
+  end
+
+  defp append_cursor(params, _cursor), do: params
+
+  defp append_limit(params, limit) when is_integer(limit) and limit != @page_limit do
+    params ++ [{"limit", Integer.to_string(limit)}]
+  end
+
+  defp append_limit(params, _limit), do: params
+
+  defp filter_class(selected, status) when selected == status,
+    do: "button filter filter--active"
+
+  defp filter_class(_selected, _status), do: "link filter"
+
+  defp filter_current(selected, status) when selected == status, do: "page"
+  defp filter_current(_selected, _status), do: nil
 
   defp definitions_href("/"), do: "/definitions"
   defp definitions_href(base_path), do: base_path <> "/definitions"
@@ -1440,12 +2082,65 @@ defmodule FlowkitLive.Inspector do
 
   defp format_time(_), do: "Unavailable"
 
+  defp format_trace_time(nil), do: "unavailable"
+
+  defp format_trace_time(timestamp) when is_integer(timestamp) do
+    case DateTime.from_unix(timestamp, :millisecond) do
+      {:ok, datetime} -> Calendar.strftime(datetime, "%Y-%m-%d %H:%M:%S UTC")
+      _ -> "unavailable"
+    end
+  end
+
+  defp format_trace_time(_timestamp), do: "unavailable"
+
+  defp trace_error_message(:not_found), do: "Run not found in your authorized scope."
+
+  defp trace_error_message(_error) do
+    "Trace data is currently unavailable. No cached data is shown. Use Refresh to retry."
+  end
+
+  defp trace_transition(event) do
+    "#{event.from || "—"} → #{event.to || "—"}"
+  end
+
+  defp wait_summary(row) do
+    []
+    |> wait_summary_part(row)
+    |> timer_summary_part(row)
+    |> case do
+      [] -> nil
+      parts -> Enum.join(parts, " · ")
+    end
+  end
+
+  defp wait_summary_part(parts, %{wait_deadline: deadline} = row) when is_integer(deadline) do
+    time = format_time(deadline)
+
+    case Map.get(row, :wait_event_type) do
+      event when is_binary(event) and byte_size(event) > 0 ->
+        parts ++ ["waiting for #{event} until #{time}"]
+
+      _other ->
+        parts ++ ["waiting until #{time}"]
+    end
+  end
+
+  defp wait_summary_part(parts, _row), do: parts
+
+  defp timer_summary_part(parts, %{timer_deadline: deadline}) when is_integer(deadline) do
+    parts ++ ["sleeping until #{format_time(deadline)}"]
+  end
+
+  defp timer_summary_part(parts, _row), do: parts
+
   defp format_epoch(nil), do: "—"
   defp format_epoch(value) when is_integer(value), do: Integer.to_string(value)
   defp format_epoch(_value), do: "—"
 
   defp session_identity(%{"actor" => actor}) when is_binary(actor), do: %{"actor" => actor}
   defp session_identity(_session), do: %{}
+
+  defp inspector_css, do: Phoenix.HTML.raw(["<style>", @inspector_css, "</style>"])
 
   defp retained_identity(socket) do
     session_identity(%{"actor" => socket.assigns.actor})

@@ -25,8 +25,23 @@ defmodule FlowkitLive.Reader do
   WHERE namespace = $1 AND run_id = $2
   """
 
+  @overview_sql """
+  SELECT run_id, status, revision, updated_at, stage, wait_event_type, wait_deadline,
+         timer_occurrence, timer_deadline
+  FROM inspector_gate.run_overview
+  WHERE namespace = $1 AND ($2::text IS NULL OR status = $2)
+    AND ($3::bigint IS NULL OR (updated_at, run_id) < ($3, $4::text))
+  ORDER BY updated_at DESC, run_id DESC LIMIT $5
+  """
+
+  @trace_sql """
+  SELECT history, kernel_events FROM inspector_gate.run_trace
+  WHERE namespace = $1 AND run_id = $2
+  """
+
   @query_timeout 5_000
   @max_limit 50
+  @max_trace_entries 200
   @max_bigint 9_223_372_036_854_775_807
 
   def page(conn, ns, status, cursor, limit) do
@@ -49,6 +64,34 @@ defmodule FlowkitLive.Reader do
          {:ok, rows} <- query(conn, @detail_sql, [ns, id]) do
       case rows do
         [row] -> {:ok, to_row(row)}
+        [] -> :not_found
+        _ -> {:error, :unavailable}
+      end
+    end
+  end
+
+  def overview(conn, ns, status, cursor, limit) do
+    with :ok <- validate_namespace(ns),
+         :ok <- validate_status(status),
+         {:ok, cursor_updated_at, cursor_id} <- validate_cursor(cursor),
+         :ok <- validate_limit(limit),
+         {:ok, rows} <-
+           query(conn, @overview_sql, [ns, status, cursor_updated_at, cursor_id, limit + 1]) do
+      {visible, extra} = Enum.split(rows, limit)
+      next_cursor = if extra == [], do: nil, else: last_overview_cursor(visible)
+
+      with {:ok, parsed} <- parse_overview_rows(visible, []) do
+        {:ok, parsed, next_cursor}
+      end
+    end
+  end
+
+  def trace(conn, ns, run_id) do
+    with :ok <- validate_namespace(ns),
+         :ok <- validate_run_id(run_id),
+         {:ok, rows} <- query(conn, @trace_sql, [ns, run_id]) do
+      case rows do
+        [[history, kernel_events]] -> parse_trace(history, kernel_events)
         [] -> :not_found
         _ -> {:error, :unavailable}
       end
@@ -82,6 +125,184 @@ defmodule FlowkitLive.Reader do
   defp to_row([run_id, status, revision, updated_at]) do
     %{id: run_id, status: status, revision: revision, updated_at: updated_at}
   end
+
+  defp parse_overview_rows([], acc), do: {:ok, Enum.reverse(acc)}
+
+  defp parse_overview_rows([row | rest], acc) do
+    case parse_overview_row(row) do
+      {:ok, parsed} -> parse_overview_rows(rest, [parsed | acc])
+      :error -> {:error, :unavailable}
+    end
+  end
+
+  defp parse_overview_row([
+         run_id,
+         status,
+         revision,
+         updated_at,
+         stage,
+         wait_event_type,
+         wait_deadline,
+         timer_occurrence,
+         timer_deadline
+       ]) do
+    with true <- valid_text?(run_id) and valid_text?(status),
+         true <- valid_bigint?(revision) and valid_bigint?(updated_at),
+         {:ok, wait_deadline} <- optional_bigint(wait_deadline),
+         {:ok, timer_deadline} <- optional_bigint(timer_deadline),
+         true <-
+           optional_text?(stage) and optional_text?(wait_event_type) and
+             optional_text?(timer_occurrence) do
+      {:ok,
+       %{
+         id: run_id,
+         status: status,
+         revision: revision,
+         updated_at: updated_at,
+         stage: stage,
+         wait_event_type: wait_event_type,
+         wait_deadline: wait_deadline,
+         timer_occurrence: timer_occurrence,
+         timer_deadline: timer_deadline
+       }}
+    else
+      _ -> :error
+    end
+  end
+
+  defp parse_overview_row(_row), do: :error
+
+  defp parse_trace(history_json, kernel_json) do
+    with {:ok, raw_history} <- decode_json(history_json),
+         {:ok, raw_kernel} <- decode_json(kernel_json),
+         true <- is_list(raw_history) and is_list(raw_kernel) do
+      {history, history_truncated?} = normalize_trace(raw_history, &to_history_entry/1)
+      {kernel_events, kernel_truncated?} = normalize_trace(raw_kernel, &to_kernel_entry/1)
+
+      {:ok,
+       %{
+         history: history,
+         kernel_events: kernel_events,
+         history_truncated?: history_truncated?,
+         kernel_truncated?: kernel_truncated?
+       }}
+    else
+      _ -> {:error, :unavailable}
+    end
+  end
+
+  defp decode_json(value) when is_binary(value) do
+    case Jason.decode(value) do
+      {:ok, decoded} -> {:ok, decoded}
+      _ -> {:error, :unavailable}
+    end
+  end
+
+  defp decode_json(value) when is_list(value), do: {:ok, value}
+  defp decode_json(_value), do: {:error, :unavailable}
+
+  defp normalize_trace(raw_entries, loader) do
+    entries =
+      raw_entries
+      |> Enum.reduce([], fn raw, acc ->
+        case loader.(raw) do
+          {:ok, entry} -> [entry | acc]
+          :drop -> acc
+        end
+      end)
+      |> Enum.sort_by(& &1.seq)
+
+    count = length(entries)
+
+    if count > @max_trace_entries do
+      {Enum.drop(entries, count - @max_trace_entries), true}
+    else
+      {entries, false}
+    end
+  end
+
+  defp to_history_entry(%{"seq" => seq, "at" => at, "kind" => kind}) do
+    with {:ok, seq} <- parse_seq(seq),
+         {:ok, kind} <- optional_text(kind),
+         true <- is_binary(kind),
+         {:ok, at} <- parse_optional_ms(at) do
+      {:ok, %{seq: seq, at: at, kind: kind}}
+    else
+      _ -> :drop
+    end
+  end
+
+  defp to_history_entry(_entry), do: :drop
+
+  defp to_kernel_entry(%{
+         "seq" => seq,
+         "action" => action,
+         "from" => from,
+         "to" => to,
+         "status" => status
+       }) do
+    with {:ok, seq} <- parse_seq(seq),
+         {:ok, action} <- optional_text(action),
+         {:ok, from} <- optional_text(from),
+         {:ok, to} <- optional_text(to),
+         {:ok, status} <- optional_text(status) do
+      {:ok, %{seq: seq, action: action, from: from, to: to, status: status}}
+    else
+      _ -> :drop
+    end
+  end
+
+  defp to_kernel_entry(_entry), do: :drop
+
+  defp parse_seq(value) when is_binary(value) do
+    if Regex.match?(~r/\A(0|[1-9][0-9]{0,18})\z/, value) do
+      case Integer.parse(value) do
+        {seq, ""} when seq >= 0 and seq <= @max_bigint -> {:ok, seq}
+        _ -> :error
+      end
+    else
+      :error
+    end
+  end
+
+  defp parse_seq(value) when is_integer(value) do
+    if valid_bigint?(value), do: {:ok, value}, else: :error
+  end
+
+  defp parse_seq(_value), do: :error
+
+  defp parse_optional_ms(value) when is_binary(value) do
+    case parse_seq(value) do
+      {:ok, ms} -> {:ok, ms}
+      :error -> {:ok, nil}
+    end
+  end
+
+  defp parse_optional_ms(value) when is_integer(value), do: parse_seq(value) |> wrap_optional()
+  defp parse_optional_ms(_value), do: {:ok, nil}
+
+  defp wrap_optional({:ok, value}), do: {:ok, value}
+  defp wrap_optional(:error), do: {:ok, nil}
+
+  defp optional_text(nil), do: {:ok, nil}
+
+  defp optional_text(value) when is_binary(value) do
+    if valid_text?(value), do: {:ok, value}, else: :error
+  end
+
+  defp optional_text(_value), do: :error
+
+  defp optional_text?(nil), do: true
+  defp optional_text?(value), do: valid_text?(value)
+
+  defp optional_bigint(nil), do: {:ok, nil}
+
+  defp optional_bigint(value) do
+    if valid_bigint?(value), do: {:ok, value}, else: :error
+  end
+
+  defp valid_bigint?(value) when is_integer(value), do: value >= 0 and value <= @max_bigint
+  defp valid_bigint?(_value), do: false
 
   defp parse_definition_row(
          [
@@ -205,6 +426,13 @@ defmodule FlowkitLive.Reader do
   defp last_cursor(visible) do
     case List.last(visible) do
       [run_id, _status, _revision, updated_at] -> {updated_at, run_id}
+      nil -> nil
+    end
+  end
+
+  defp last_overview_cursor(visible) do
+    case List.last(visible) do
+      [run_id, _status, _revision, updated_at | _rest] -> {updated_at, run_id}
       nil -> nil
     end
   end

@@ -5,10 +5,12 @@ executor runs and projects FlowKit definitions from PostgreSQL. It does not
 change FlowKit evaluation, execution, persistence formats, gRPC, or any sibling
 application.
 
-This slice covers the LV1–LV4 gates: an authenticated optional mount, bounded,
-tenant-scoped run summaries, and read-only definition pages plus pinned run
-overlays. Graph execution timelines, traces, diagnostics, live follow and
-distribution remain subsequent milestones.
+This slice covers the LV1–LV6 gates: an authenticated optional mount, bounded,
+tenant-scoped run summaries, read-only definition pages plus pinned run
+overlays, a filterable/paged run explorer with stage and wait/timer summaries,
+and a separate trace view for durable history and interpreter transitions.
+Graph execution timelines, diagnostics, live follow and distribution remain
+subsequent milestones.
 
 ## Host integration
 
@@ -41,14 +43,16 @@ The host owns the trusted server configuration:
   used by the local test host to count authorized reads. It receives no row or
   payload values.
 
-`/flowkit` renders a scoped run list; `/flowkit?run=<run_id>` renders the
-linked safe detail (the same surface also works at any other mount path such as
+`/flowkit` renders a scoped, filterable run explorer from
+`FlowkitLive.Reader.overview/5`; `/flowkit?run=<run_id>` renders the linked safe
+detail (the same surface also works at any other mount path such as
 `/ops/inspector`). `#refresh` rechecks authorization before calling
-`FlowkitLive.Reader` again. Only allowlisted scalar row fields (`id`, `status`,
-`revision`, `updated_at`) are assigned and rendered. Unavailable/failed reads
-show a neutral unavailable message, never success or cached payloads. No raw
-snapshot, payload, error text, lease token, credential or arbitrary JSON
-inspector is exposed.
+`FlowkitLive.Reader` again. Only allowlisted scalar overview fields (`id`,
+`status`, `revision`, `updated_at`, `stage`, `wait_event_type`,
+`wait_deadline`, `timer_occurrence`, `timer_deadline`) and detail fields are
+assigned and rendered. Unavailable/failed reads show a neutral unavailable
+message, never success or cached payloads. No raw snapshot, payload, error
+text, lease token, credential or arbitrary JSON inspector is exposed.
 
 ## Definition views (LV3–LV4)
 
@@ -157,6 +161,123 @@ route (or restoring the previous macro), deleting the fixture view/inspector
 role with the disposable schema, and shutting down the host-owned reader
 connection. No executor state, migrations or store rows are written by the
 definition pages or overlay.
+
+## Run explorer and trace views (LV5–LV6)
+
+Routes (all relative to the host mount base):
+
+- `GET {base}` — authorized run explorer backed by
+  `FlowkitLive.Reader.overview/5` using `inspector_gate.run_overview`.
+  - Status filter links: `All`, `Running`, `Waiting`, `Completed`, `Failed`,
+    `Cancelled` via `?status=<status>`; the active link carries
+    `aria-current="page"` and a highlighted class. `?status=All` and unknown or
+    invalid status values fall back to `All`; every filter link preserves the
+    mount base path and resets paging to page one.
+  - Keyset paging uses `?cursor=<updated_at_ms_integer_text>&cursor_id=<run_id>`
+    and preserves the active `status` and base path. The next-page link is only
+    rendered when `Reader.overview/5` returns `next_cursor`; a page-one reset
+    link clears the cursor while preserving status/filter and page size.
+    Missing/invalid cursor pairs (non-integer, negative, overflow, empty id,
+    partial pair) fall back to the first page and never crash. An optional
+    `?limit=<1..50>` (default 50) selects the page size for the bounded reader;
+    invalid/out-of-range limits fall back to 50.
+  - Each row shows the id link, status, current stage, revision, updated time
+    formatted as UTC, and a wait/timer summary computed only from recorded
+    deadline milliseconds: `waiting for <event_type> until <UTC>` (or `waiting
+    until <UTC>` when an event type is absent) and/or `sleeping until <UTC>`.
+    A summary is omitted when its recorded deadline is `nil`; no durations or
+    deadlines are inferred.
+- `GET {base}?run=<run_id>` — existing run summary/detail, unchanged, with
+  links to `?run=<id>&view=statechart`, `view=workflow` and `view=trace`.
+- `GET {base}?run=<run_id>&view=trace` — trace page. It reads the pinned
+  identity via `FlowkitLive.Reader.definition/3` (`definition_id`,
+  `workflow_id`, `version`, `definition_hash`, `stage`, `entry_epoch`) and the
+  trace via `FlowkitLive.Reader.trace/3`. Two explicitly headed, separate
+  sections are rendered:
+  - **Durable history (history sequence)** ordered by durable history `seq`
+    (ascending), with columns `seq`, `Recorded at (UTC)` (or `unavailable` when
+    the recorded `at` is absent) and `kind`.
+  - **Interpreter transitions (kernel event order)** ordered by kernel event
+    `seq` (ascending), with columns `seq`, `action`, `from → to`, `status`.
+
+  Ordering rule: durable history is ordered only by its own history sequence
+  and kernel transitions only by their own event sequence. The two sections are
+  never merged, re-sequenced or presented as one timeline. The trace page
+  states explicitly that durations and retry attempts are shown only when
+  recorded and are **not recorded for this run**; they are never inferred.
+  Each list is capped by the reader at the latest 200 entries (highest `seq`),
+  with an explicit truncation notice when capped. Empty lists and
+  not-found/unavailable reads render neutral messages. Only the allowlisted
+  sequence/timestamp/kind/transition fields above are rendered; payloads,
+  history `data`, event `command`/notifications and task input/lease details
+  are never selected by the view or shown.
+
+Every route authorizes through `Access.scope/2` before any reader call. An
+unauthorised filtered list or trace request redirects to `/forbidden` with the
+read count unchanged. A successful trace page performs its two bounded reader
+calls (`definition/3`, then `trace/3`) only after authorization.
+
+### Run view SQL and grants
+
+The disposable fixture adds `inspector_gate.run_overview` and
+`inspector_gate.run_trace` owned by the setup identity, revokes PUBLIC, and
+grants SELECT only to `inspector_reader`:
+
+```sql
+CREATE OR REPLACE VIEW inspector_gate.run_overview AS
+SELECT namespace, run_id, status, revision, updated_at,
+  snapshot ->> 'stage' AS stage,
+  snapshot -> 'wait' ->> 'event_type' AS wait_event_type,
+  CASE WHEN snapshot -> 'wait' ->> 'deadline' ~ '^[0-9]{1,18}$'
+    THEN (snapshot -> 'wait' ->> 'deadline')::bigint END AS wait_deadline,
+  snapshot -> 'timer' ->> 'occurrence_id' AS timer_occurrence,
+  CASE WHEN snapshot -> 'timer' ->> 'deadline' ~ '^[0-9]{1,18}$'
+    THEN (snapshot -> 'timer' ->> 'deadline')::bigint END AS timer_deadline
+FROM inspector_gate.runs;
+
+REVOKE ALL ON inspector_gate.run_overview FROM PUBLIC;
+GRANT SELECT ON inspector_gate.run_overview TO inspector_reader;
+
+CREATE OR REPLACE VIEW inspector_gate.run_trace AS
+SELECT namespace, run_id,
+  COALESCE((SELECT jsonb_agg(jsonb_build_object(
+      'seq', h->>'sequence', 'at', h->>'at', 'kind', h->>'kind'))
+    FROM jsonb_array_elements(COALESCE(snapshot->'history', '[]'::jsonb)) h
+    WHERE h->>'sequence' ~ '^[0-9]{1,18}$'), '[]'::jsonb) AS history,
+  COALESCE((SELECT jsonb_agg(jsonb_build_object(
+      'seq', e->>'sequence', 'action', e->'transition'->>'action',
+      'from', e->'transition'->>'fromStage',
+      'to', e->'transition'->>'nextStage',
+      'status', e->'transition'->>'status'))
+    FROM jsonb_array_elements(
+      COALESCE(snapshot #> '{projections,kernelState,events}', '[]'::jsonb)) e
+    WHERE e->>'t' = 'transition'), '[]'::jsonb) AS kernel_events
+FROM inspector_gate.runs;
+
+REVOKE ALL ON inspector_gate.run_trace FROM PUBLIC;
+GRANT SELECT ON inspector_gate.run_trace TO inspector_reader;
+```
+
+The views expose only the listed JSON paths; the reader role gains no base
+`snapshot` access and no access to history `data`, event `command`, task
+input/lease or notification bodies. `Reader.overview/5` and `Reader.trace/3`
+bind namespace/run/status/cursor values as query parameters, validate every
+field, and return a neutral `:unavailable` without driver details on failure.
+
+The definition view grants deserve an explicit note: `inspector_reader` can
+read the definition map columns (`kernel_definition` and Durable
+`durable_snapshot`) through `inspector_gate.run_definitions` **at the database
+level**. The UI allowlists which projected structural fields are copied and
+rendered (via `FlowkitLive.Definitions` and the Inspector validators); raw maps,
+payloads, inputs, secrets, notification bodies and arbitrary JSON never enter
+rendered assigns or output.
+
+Rollback for the explorer and trace views is removing the `flowkit_live/1`
+route (or reverting `FlowkitLive.Inspector` and this README), dropping
+`inspector_gate.run_overview` and `inspector_gate.run_trace` with their
+`inspector_reader` grants and the disposable schema, and shutting down the
+host-owned reader connection. No executor state, migrations or store rows are
+written by the explorer, paging or trace reads.
 
 ## Proven dependency versions
 
@@ -283,6 +404,8 @@ From `apps/flowkit_live` with `LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 MIX_ENV=test`
 mix format --check-formatted
 mix compile --warnings-as-errors
 mix credo
+mix dialyzer
+bash test/support/pg16.sh mix test test/explorer_test.exs --trace
 bash test/support/pg16.sh mix test test/surface_test.exs --trace
 bash test/support/pg16.sh mix test --warnings-as-errors
 ```
@@ -295,20 +418,26 @@ hosted CI.
 
 ## Rollback and remaining visibility gaps
 
-Rollback is unmounting the `flowkit_live/1` route and shutting down the
-host-owned Inspector `Postgrex` connection. No executor migrations or store
-writes are involved.
+Rollback is unmounting the `flowkit_live/1` route, shutting down the
+host-owned Inspector `Postgrex` connection, and dropping the disposable
+`run_overview`/`run_trace`/`run_definitions` views and reader grants. No
+executor migrations or store writes are involved.
 
 Remaining visibility gaps for this gate:
 
-- Only run summary fields (`id`, `status`, `revision`, `updated_at`) plus the
-  allowlisted definition projections described above are visible. Snapshots,
-  inputs/outputs, errors, leases, tasks, branches, joins and operation payloads
-  stay hidden.
-- The list is bounded to the first 50 rows; cursor UI/paging is not yet
-  exposed.
+- Only run summary fields (`id`, `status`, `revision`, `updated_at`), the
+  allowlisted overview fields (`stage`, wait/timer event/deadline fields), the
+  trace fields (`seq`, recorded `at`/timestamp, `kind`, transition
+  `action`/`from`/`to`/`status`) and the allowlisted definition projections
+  described above are visible. Snapshots, inputs/outputs, errors, leases, tasks,
+  branches, joins, history payload `data`, event commands/notifications and
+  operation payloads stay hidden. Trace activity durations and retry attempts
+  are not recorded for these runs and are not inferred.
+- Explorer paging is bounded to at most 50 rows per page (default 50); trace
+  history and kernel transition lists are each capped at the latest 200
+  entries with explicit truncation notices.
 - Host authentication, production schema selection and TLS deployment remain
   host-owned and out of scope for the fixed disposable fixture.
-- Run explorer, trace, diagnostics, live follow, distribution and other
+- Graph execution timelines, diagnostics, live follow, distribution and other
   later milestones are not delivered by these gates.
 - Browser evidence was recorded only with disposable synthetic fixture data.

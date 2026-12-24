@@ -275,4 +275,54 @@ FlowkitStore.Repo.query!(
   []
 )
 
+FlowkitStore.Repo.query!(
+  """
+  CREATE OR REPLACE VIEW inspector_gate.run_overview AS
+  SELECT namespace, run_id, status, revision, updated_at,
+    snapshot ->> 'stage' AS stage,
+    snapshot -> 'wait' ->> 'event_type' AS wait_event_type,
+    CASE WHEN snapshot -> 'wait' ->> 'deadline' ~ '^[0-9]{1,18}$' THEN (snapshot -> 'wait' ->> 'deadline')::bigint END AS wait_deadline,
+    snapshot -> 'timer' ->> 'occurrence_id' AS timer_occurrence,
+    CASE WHEN snapshot -> 'timer' ->> 'deadline' ~ '^[0-9]{1,18}$' THEN (snapshot -> 'timer' ->> 'deadline')::bigint END AS timer_deadline
+  FROM inspector_gate.runs
+  """,
+  []
+)
+
+FlowkitStore.Repo.query!(
+  "REVOKE ALL ON inspector_gate.run_overview FROM PUBLIC",
+  []
+)
+
+FlowkitStore.Repo.query!(
+  "GRANT SELECT ON inspector_gate.run_overview TO #{reader_role}",
+  []
+)
+
+FlowkitStore.Repo.query!(
+  """
+  CREATE OR REPLACE VIEW inspector_gate.run_trace AS
+  SELECT namespace, run_id,
+    COALESCE((SELECT jsonb_agg(jsonb_build_object('seq', h->>'sequence', 'at', h->>'at', 'kind', h->>'kind'))
+      FROM jsonb_array_elements(COALESCE(snapshot->'history', '[]'::jsonb)) h
+      WHERE h->>'sequence' ~ '^[0-9]{1,18}$'), '[]'::jsonb) AS history,
+    COALESCE((SELECT jsonb_agg(jsonb_build_object('seq', e->>'sequence', 'action', e->'transition'->>'action',
+        'from', e->'transition'->>'fromStage', 'to', e->'transition'->>'nextStage', 'status', e->'transition'->>'status'))
+      FROM jsonb_array_elements(COALESCE(snapshot #> '{projections,kernelState,events}', '[]'::jsonb)) e
+      WHERE e->>'t' = 'transition'), '[]'::jsonb) AS kernel_events
+  FROM inspector_gate.runs
+  """,
+  []
+)
+
+FlowkitStore.Repo.query!(
+  "REVOKE ALL ON inspector_gate.run_trace FROM PUBLIC",
+  []
+)
+
+FlowkitStore.Repo.query!(
+  "GRANT SELECT ON inspector_gate.run_trace TO #{reader_role}",
+  []
+)
+
 IO.puts("executor fixture ready")
