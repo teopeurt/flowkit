@@ -84,6 +84,25 @@ jobs:
             (cd "$app" && mix deps.get)
           done
 
+      - name: Check sibling dependency isolation
+        run: |
+          status=0
+          for app in apps/flowkit_lang apps/flowkit_store apps/flowkit_exec; do
+            echo "== $app mix deps.tree isolation"
+            if ! output=$(cd "$app" && mix deps.tree 2>&1); then
+              printf '%s\n' "$output"
+              echo "$app: mix deps.tree failed" >&2
+              status=1
+              continue
+            fi
+            if printf '%s\n' "$output" | grep -Eiq 'phoenix|flowkit_live|inspector'; then
+              printf '%s\n' "$output"
+              echo "$app: forbidden dependency matched phoenix|flowkit_live|inspector" >&2
+              status=1
+            fi
+          done
+          exit "$status"
+
       - name: Restore Dialyzer PLTs
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

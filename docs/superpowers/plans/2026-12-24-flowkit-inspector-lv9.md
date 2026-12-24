@@ -1,0 +1,41 @@
+# FlowKit Inspector LV9 Distribution Plan
+
+**Goal:** Ship an authenticated standalone host (no Phoenix host application needed), a one-command local demo, Docker packaging, CI dependency-isolation check and removal/rollback instructions — using the same Inspector modules as the embedded mount.
+
+**Base:** branch `feat/flowkit-inspector`, HEAD `9922f7e`. Paths relative to `apps/flowkit_live` unless noted.
+
+## Constraints
+
+- `flowkit_lang`, `flowkit_store`, `flowkit_exec` must not gain Phoenix/`flowkit_live` dependencies. CI proves it.
+- Standalone mode is read-only and fail-closed: refuses to start without a non-empty `FLOWKIT_INSPECTOR_TOKEN` and complete reader settings; session carries only an opaque actor derived from a token match (`Plug.Crypto.secure_compare`); policy grants exactly `FLOWKIT_INSPECTOR_NAMESPACE` (default `alpha`). `/forbidden` for denial. No production secret values logged.
+- Standalone endpoint reuses `FlowkitLive.Router.flowkit_live/1`, `FlowkitLive.Inspector`, `Access`, `Definitions`, `Reader`, `Follow`. No behaviour fork. Layout/JS assets come from the installed `:phoenix` and `:phoenix_live_view` priv/static; no CDN.
+- `bandit` becomes a runtime dependency (drop `only: :test`); keep lazy_html test-only.
+- Demo uses a disposable loopback PostgreSQL 16 (`postgres:16`) seeded through the real executor fixture in `apps/flowkit_exec` (`test/support/executor_fixture.exs`: `inspector_gate` schema, views, reader role, runs). Never targets an ambient database; trap cleans only the captured container id and its anonymous volumes; never prints credentials except the demo token (generated locally, clearly a demo credential).
+- No staging/commits/pushes/registry pushes. Docker build, if exercised, is local only; do not publish images or deploy.
+
+## Deliverables
+
+1. `lib/flowkit_live/standalone.ex` — `FlowkitLive.Standalone`:
+   - `config(env)` (default `System.get_env/1`) → `{:ok, map}` or `{:error, reason}`: requires `FLOWKIT_INSPECTOR_TOKEN` (non-empty), reader settings `FLOWKIT_INSPECTOR_READER_HOST`, `FLOWKIT_INSPECTOR_READER_PORT` (1..65535), `FLOWKIT_INSPECTOR_READER_DATABASE`, `FLOWKIT_INSPECTOR_READER_USERNAME`, `FLOWKIT_INSPECTOR_READER_PASSWORD`; optional `FLOWKIT_INSPECTOR_PORT` (default 4040), `FLOWKIT_INSPECTOR_BIND` (default `127.0.0.1`), `FLOWKIT_INSPECTOR_NAMESPACE` (default `alpha`), `FLOWKIT_INSPECTOR_FOLLOW` (`1`/`0`, default on).
+   - `Reader` Postgrex options builder from the reader env (ssl: false; connect_timeout/timeout 5000; pool_size 1; log false; show_sensitive_data_on_connection_error false).
+   - Policy function: session actor binary → `{:ok, namespace}` only when the actor equals the digest of the configured token (`:crypto.hash(:sha256, token) |> Base.url_encode64(padding: false)`); compare via `Plug.Crypto.secure_compare`. Any other actor/absent → `:denied`.
+   - Endpoint (`FlowkitLive.Standalone.Endpoint`, `use Phoenix.Endpoint, otp_app: :flowkit_live`) configured at boot via `Application.put_env` with generated `secret_key_base`/signing salt, session cookie options, socket `/live` with session, static assets `Plug.Static` from `:phoenix` and `:phoenix_live_view` priv/static at `/inspector-assets` + 404 fallback, parsers, CSRF. Router (`FlowkitLive.Standalone.Router`) mounts `/`, `/login` (POST, CSRF, token param), `/logout` (POST), `/forbidden`, and `flowkit_live("/flowkit")`.
+   - `start(config)` / `main()` entry used by `scripts/standalone.exs`: starts `Phoenix.PubSub`, `FlowkitLive.Follow`, the reader `Postgrex` conn, endpoint (`server: true`, bind/port from config), prints `http://<bind>:<port>/` only, traps SIGTERM/SIGHUP to stop, halts cleanly. Refuse to start with `{:error, reason}` printed without secrets.
+   - Login form page with token input and CSRF; successful login stores `%{"actor" => digest}` in the session and redirects to `/flowkit`; invalid token → 403 with generic message.
+   - Never reuse `TestHost`/test modules in lib (they are test-only paths). You may copy the minimal CSS from Inspector's existing scoped style; layout HTML is small.
+2. `scripts/standalone.exs` — boots via `FlowkitLive.Standalone.main/0` (`MIX_ENV=prod mix run --no-halt scripts/standalone.exs`).
+3. `scripts/demo.sh` — one-command loopback demo: disposable `postgres:16` (random loopback port, generated setup + reader passwords, image id recorded, captured container cleanup trap incl. anonymous volumes), seed via `apps/flowkit_exec` cwd `MIX_ENV=test mix run apps/flowkit_live/test/support/executor_fixture.exs` (export `FLOWKIT_TEST_POSTGRES_URL` and `INSPECTOR_READER_PASSWORD`), generate `FLOWKIT_INSPECTOR_TOKEN`, export reader env + `FLOWKIT_INSPECTOR_PORT` (free local port), then `exec`/run `mix run --no-halt scripts/standalone.exs` printing the URL and the demo token once. Cleanup on EXIT/INT/TERM must never touch unrelated containers.
+4. `Dockerfile` (multi-stage: `elixir:1.18.3-otp-27` build stage `mix deps.get` + `mix compile` prod; runtime stage same image with `_build/prod`, `deps`, app, `scripts/standalone.exs`, non-root user, `EXPOSE 4040`, `CMD ["mix","run","--no-halt","scripts/standalone.exs"]` with `MIX_ENV=prod`). `.dockerignore` for `_build`, `deps`, `test`, `.git`. Document `docker build` + `docker run -p 127.0.0.1:4040:4040 -e ...` (bind `0.0.0.0` inside container). Do not push. If a real local docker build is impractical in the time box, verify Dockerfile syntax/tool available and record exactly what was and was not exercised.
+5. Tests `test/standalone_test.exs` (no PG needed for config/policy/auth; use Plug.ConnTest against a test endpoint built from `Standalone` with `server: false` + generated secret):
+   - `config/1` rejects missing/blank token, missing/blank reader fields, non-numeric port; accepts valid env with defaults.
+   - policy grants only the configured namespace for the token digest actor; other actor denied; `secure_compare` path.
+   - POST `/login` with correct token sets session and redirects to `/flowkit`; wrong token → 403 no session; CSRF required.
+   - GET `/flowkit` without session → 302 `/forbidden`; with valid session via `Plug.Test.init_test_session` and stubbed reader read callback (`Application.put_env(:flowkit_live, :read, ...)` supported by Inspector) → 200 renders list; `/flowkit/definitions` accessible.
+   - malformed follow payload does not crash (covered already; no need).
+6. CI `.github/workflows/elixir.yml`: add a step (or extend the existing test step) proving sibling dependency isolation: for `apps/flowkit_lang apps/flowkit_store apps/flowkit_exec`, fail if `mix deps.tree` matches `phoenix|flowkit_live|inspector`. Keep pinned actions/SHAs unchanged, keep the existing `pg16.sh` routing for `apps/flowkit_live/`. Also add a quick standalone smoke inside the test step or a new step: start `pg16.sh` fixture? Optional: run `bash scripts/demo.sh` smoke is long; instead a CI step that compiles standalone module (`mix compile --warnings-as-errors` already covers) — make the new step the dep isolation check, plus keep dialyzer/credo/format loops as-is. Document hosted CI not run.
+7. `README.md`: add "Standalone host", "Local demo", "Docker", "CI isolation check" and "Removal / rollback" sections: unmount `flowkit_live/1` + stop endpoint/Follow/reader conn removes UI; executor/store/binaries unchanged; verify sibling apps `mix deps.tree` have no Phoenix and their suites pass. Record what was locally verified vs not (e.g. Docker build exercised or not, hosted CI not run), and the remaining gaps (fixed `inspector_gate` schema expectations, token auth is demo-grade single actor/namespace, no TLS termination).
+
+## Verification
+
+`export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 MIX_ENV=test`; from `apps/flowkit_live`:
+`mix deps.get` (bandit runtime change may require lock refresh), `mix format --check-formatted && mix compile --warnings-as-errors && mix credo && mix dialyzer && bash test/support/pg16.sh mix test --warnings-as-errors` (all pass incl existing 106). Parent runs the demo script in a real loopback session and Chromium checks login → list → definitions → run detail → follow pause/resume, then cleanup. Sibling gates: `mix deps.tree` clean and existing suites still pass.

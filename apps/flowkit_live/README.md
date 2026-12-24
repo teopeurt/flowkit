@@ -5,14 +5,16 @@ executor runs and projects FlowKit definitions from PostgreSQL. It does not
 change FlowKit evaluation, execution, persistence formats, gRPC, or any sibling
 application.
 
-This slice covers the LV1–LV8 gates: an authenticated optional mount, bounded,
+This slice covers the LV1–LV9 gates: an authenticated optional mount, bounded,
 tenant-scoped run summaries, read-only definition pages plus pinned run
 overlays, a filterable/paged run explorer with stage and wait/timer summaries,
 a separate trace view for durable history and interpreter transitions, a
 read-only per-run diagnostics view for tasks, branch plans, branches, joins and
-an operations count, and opt-in live follow with coalesced polling, pause/resume,
-stale display and terminal stop. Graph execution timelines and distribution
-remain subsequent milestones.
+an operations count, opt-in live follow with coalesced polling, pause/resume,
+stale display and terminal stop, and standalone distribution (authenticated
+standalone host, one-command local demo, Docker packaging and the CI
+dependency-isolation gate). Graph execution timelines remain subsequent
+milestones.
 
 ## Host integration
 
@@ -481,6 +483,215 @@ stopping the `FlowkitLive.Follow` child and dropping the `#follow-pause`/
 The optional `run_watch` view can be dropped with its `inspector_reader` grant;
 `Reader.watch/3` remains an additive read helper. No executor state, migrations
 or store rows are written by live follow.
+
+## Standalone distribution (LV9)
+
+The standalone host serves the same `FlowkitLive.Router.flowkit_live/1`,
+`FlowkitLive.Inspector`, `Access`, `Definitions`, `Reader` and `Follow`
+modules as the embedded mount — it is not a behaviour fork. It is read-only and
+fail-closed. Live code lives in `lib/flowkit_live/standalone.ex`
+(`FlowkitLive.Standalone`, `.Endpoint`, `.Router`, `.Controller`, `.Layout`,
+`.SessionPlug`, `.AssetFallback`, `.ErrorHTML`) and never imports test-host
+modules. `bandit` is a runtime dependency; `lazy_html` remains test-only.
+
+### Standalone host
+
+Required environment:
+
+| Variable | Contract |
+| --- | --- |
+| `FLOWKIT_INSPECTOR_TOKEN` | non-empty, non-blank access token |
+| `FLOWKIT_INSPECTOR_READER_HOST` | reader PostgreSQL host |
+| `FLOWKIT_INSPECTOR_READER_PORT` | reader PostgreSQL port, `1..65535` |
+| `FLOWKIT_INSPECTOR_READER_DATABASE` | reader database |
+| `FLOWKIT_INSPECTOR_READER_USERNAME` | SELECT-only reader role |
+| `FLOWKIT_INSPECTOR_READER_PASSWORD` | reader role password |
+
+Optional environment: `FLOWKIT_INSPECTOR_PORT` (default `4040`),
+`FLOWKIT_INSPECTOR_BIND` (default `127.0.0.1`), `FLOWKIT_INSPECTOR_NAMESPACE`
+(default `alpha`), `FLOWKIT_INSPECTOR_FOLLOW` (`1`/`0`, default `1`). Missing,
+blank or malformed values fail startup before any listener binds, and errors
+never include secret values.
+
+`FlowkitLive.Standalone.config/1` validates the environment and returns
+`{:ok, config}` or `{:error, reason}`. `FlowkitLive.Standalone.reader_opts/1`
+builds the dedicated `Postgrex` connection options (`ssl: false`, 5 s
+connect/query timeouts, pool size 1, logging off, sensitive connection errors
+suppressed). `FlowkitLive.Standalone.policy/1` grants only the configured
+namespace when the session actor equals the token digest
+(`:crypto.hash(:sha256, token) |> Base.url_encode64(padding: false)`) compared
+with `Plug.Crypto.secure_compare/2`; any other actor, missing actor or absent
+session is `:denied`.
+
+Routes:
+
+- `GET /` redirects to `/flowkit`.
+- `GET /login` renders the CSRF-protected token form; `POST /login` (CSRF
+  required) stores only `%{"actor" => digest}` in the signed session cookie and
+  redirects to `/flowkit`; a wrong token returns 403 with a generic message and
+  no session.
+- `POST /logout` clears the session actor and redirects to `/login`.
+- `GET /forbidden` returns an explicit 403 page; denied Inspector mounts
+  redirect here.
+- `flowkit_live("/flowkit")` mounts the run list/detail and
+  `/flowkit/definitions` views with the same server policy and reader.
+- `/live` is the Phoenix LiveView socket using the runtime session options;
+  `/inspector-assets` serves `phoenix.min.js` and
+  `phoenix_live_view.min.js` from the installed `:phoenix` and
+  `:phoenix_live_view` `priv/static` directories (no CDN), with a 404 fallback
+  for unknown assets.
+
+The endpoint is configured at boot with generated `secret_key_base`, session
+signing salt and LiveView signing salt, cookie session options, parsers, CSRF
+and local origins. `FlowkitLive.Standalone.main/0` starts `Phoenix.PubSub`,
+`FlowkitLive.Follow`, the reader connection and the endpoint (`server: true`),
+prints only `http://<bind>:<port>/`, traps `SIGTERM`/`SIGHUP` and halts
+cleanly. `scripts/standalone.exs` calls `FlowkitLive.Standalone.main/0`:
+
+```bash
+cd apps/flowkit_live
+export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 MIX_ENV=prod
+mix run --no-halt scripts/standalone.exs
+```
+
+### Local demo
+
+`scripts/demo.sh` is the one-command loopback demonstration. It requires
+Docker (a local `postgres:16` image), Elixir 1.18/OTP 27, `python3` (free local
+port selection) and dependencies fetched once with `mix deps.get`. It:
+
+- records the `postgres:16` image ID and creates a disposable container
+  published on a random `127.0.0.1` port with generated setup and reader
+  passwords passed through the environment (never printed);
+- seeds real executor runs through
+  `apps/flowkit_live/test/support/executor_fixture.exs`, run with
+  `MIX_ENV=test` from `apps/flowkit_exec` with `FLOWKIT_TEST_POSTGRES_URL` and
+  `INSPECTOR_READER_PASSWORD`;
+- exports the `FLOWKIT_INSPECTOR_READER_*` settings, generates
+  `FLOWKIT_INSPECTOR_TOKEN` and picks a free `FLOWKIT_INSPECTOR_PORT`, prints
+  the generated demo token once (clearly marked as a local demo credential),
+  then runs the standalone host (`MIX_ENV=prod`) which prints the URL once;
+- on `EXIT`/`INT`/`TERM` stops only its captured child and removes only the
+  captured container ID and that container's anonymous volumes, then verifies
+  removal. It never touches unrelated containers.
+
+```bash
+cd apps/flowkit_live
+bash scripts/demo.sh
+# open the printed http://127.0.0.1:PORT/ URL
+# stop with Ctrl-C or SIGTERM to the standalone process
+```
+
+### Docker
+
+`Dockerfile` is a multi-stage local image on `elixir:1.18.3-otp-27`:
+
+- build stage: `MIX_ENV=prod`, `mix local.hex/rebar`, `mix deps.get --only prod`,
+  `mix deps.compile`, then `mix compile --warnings-as-errors`;
+- runtime stage: copies `_build/prod` (including `deps` build artifacts), the
+  app, config and `scripts/standalone.exs`, runs as non-root user `flowkit`
+  (uid 10001), `EXPOSE 4040`, `CMD ["mix","run","--no-halt","scripts/standalone.exs"]`;
+- `.dockerignore` excludes `_build`, `deps`, `test`, `.git` and build outputs.
+
+Build locally only (do not push):
+
+```bash
+cd apps/flowkit_live
+docker build -t flowkit-inspector:local .
+docker run --rm -p 127.0.0.1:4040:4040 \
+  --add-host=host.docker.internal:host-gateway \
+  -e FLOWKIT_INSPECTOR_BIND=0.0.0.0 \
+  -e FLOWKIT_INSPECTOR_PORT=4040 \
+  -e FLOWKIT_INSPECTOR_TOKEN=demo-token \
+  -e FLOWKIT_INSPECTOR_READER_HOST=host.docker.internal \
+  -e FLOWKIT_INSPECTOR_READER_PORT=5432 \
+  -e FLOWKIT_INSPECTOR_READER_DATABASE=flowkit_inspector \
+  -e FLOWKIT_INSPECTOR_READER_USERNAME=inspector_reader \
+  -e FLOWKIT_INSPECTOR_READER_PASSWORD=... \
+  flowkit-inspector:local
+```
+
+Set `FLOWKIT_INSPECTOR_BIND=0.0.0.0` inside the container and publish only on
+`127.0.0.1`. The container prints the URL for its bind address; access it
+through the published host port. Do not publish the image or deploy it from
+this slice.
+
+### CI isolation check
+
+`.github/workflows/elixir.yml` adds a `Check sibling dependency isolation` step
+after dependency installation. For `apps/flowkit_lang`,
+`apps/flowkit_store` and `apps/flowkit_exec` it runs `mix deps.tree` and fails
+if the output matches `phoenix|flowkit_live|inspector`, proving the executor,
+store and language apps have not gained the Phoenix/Inspector stack. Existing
+pinned action SHAs and the `pg16.sh` routing for `apps/flowkit_live/` are
+unchanged. Per the existing workflow, hosted GitHub Actions runs are not
+claimed by this local slice.
+
+### Removal / rollback
+
+Unmount `flowkit_live/1` from the host router (or remove the standalone
+endpoint, `FlowkitLive.Standalone`, `scripts/standalone.exs`,
+`scripts/demo.sh`, `Dockerfile`, `.dockerignore` and the CI isolation step),
+stop the endpoint, `Phoenix.PubSub`/`FlowkitLive.Follow` and the
+`Postgrex` reader connection; drop the disposable `inspector_gate` views and
+`inspector_reader` grants with the schema. That removes the UI and its
+packaging. FlowKit executor evaluation, store formats/migrations, binaries and
+sibling apps are unchanged. Verify sibling apps with `mix deps.tree` (no
+`phoenix`, `flowkit_live` or `inspector`) and run their existing suites. No
+executor state or store rows are written by the standalone host or demo beyond
+the disposable fixture seeding used for the demo.
+
+### What was locally verified vs not exercised
+
+Locally verified for LV9 (from `apps/flowkit_live` with
+`LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 MIX_ENV=test`):
+
+- `mix deps.get` (bandit runtime change; lock resolved with no drift),
+  `mix format --check-formatted`, `mix compile --warnings-as-errors`,
+  `mix credo` (57 checks, no issues) and `mix dialyzer` (0 errors);
+- `bash test/support/pg16.sh mix test --warnings-as-errors`: **119 tests, 0
+  failures** (106 existing + 13 new standalone tests, no existing test edits),
+  with fixture container/anonymous-volume cleanup verified;
+- `bash -n scripts/demo.sh` and a bounded loopback demo smoke that seeded the
+  fixture, started the standalone host, printed the demo token once and the URL
+  once, and cleaned up its captured container and anonymous volumes;
+- sibling `mix deps.tree` for `apps/flowkit_lang`, `apps/flowkit_store` and
+  `apps/flowkit_exec` shows no `phoenix`, `flowkit_live` or `inspector`;
+- `docker build --check .` reported no warnings, and a real local
+  `docker build -t flowkit-inspector:lv9-local .` completed (no push).
+
+Not exercised or not claimed:
+
+- hosted GitHub Actions CI (no push/run was performed);
+- the built Docker image was not started as a container against PostgreSQL,
+  and no image was published or deployed;
+- full browser/Chromium click-through was run by the parent in a loopback
+  session against `scripts/demo.sh` (standalone host + disposable PG16):
+  `/flowkit` unauthenticated → `/forbidden`, `/login` wrong token rejected,
+  correct token → scoped alpha list, definitions page, trace
+  (`submit draft → review`), diagnostics (operations), follow pause — no
+  console errors;
+- production schema selection, TLS termination and multi-user/multi-namespace
+  token management are out of scope.
+
+Remaining LV9 gaps:
+
+- the fixed `inspector_gate` schema/view/role expectations remain the only
+  supported production reader schema;
+- token authentication is demo-grade and single-actor/single-namespace (one
+  configured token, one namespace; no user directory, rotation UI or per-actor
+  revocation beyond changing the token);
+- no TLS termination is included: the standalone host serves local HTTP and the
+  session cookie is `secure: false` for loopback; put a TLS reverse proxy in
+  front for any non-loopback deployment. LiveView's socket `Origin` check only
+  accepts loopback origins unless the bind address matches the public origin,
+  so a reverse-proxied hostname needs the bind/origins config adjusted;
+- the standalone `Postgrex` reader connection is registered under its initial
+  process id in application env; a supervisor restart of that child fails
+  closed (reads unavailable) until the host restarts. A registered reader name
+  would remove that availability gap;
+- Docker image runtime smoke and hosted CI remain unverified until exercised in
+  an environment with a reachable reader database and hosted runner.
 
 ## Proven dependency versions
 

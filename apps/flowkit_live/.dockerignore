@@ -1,0 +1,9 @@
+_build
+deps
+test
+.git
+.gitignore
+erl_crash.dump
+*.ez
+*.beam
+flowkit_live-*.tar

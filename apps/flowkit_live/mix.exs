@@ -28,7 +28,7 @@ defmodule FlowkitLive.MixProject do
       {:phoenix_html, "~> 4.1"},
       {:jason, "~> 1.4"},
       {:postgrex, "~> 0.21"},
-      {:bandit, "~> 1.5", only: :test},
+      {:bandit, "~> 1.5"},
       {:lazy_html, "~> 0.1", only: :test},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false}
