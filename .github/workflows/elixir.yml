@@ -161,7 +161,11 @@ jobs:
             status=0
             for app in apps/*/; do
               echo "== $app mix test"
-              (cd "$app" && mix test --warnings-as-errors) || status=1
+              if [ "$app" = "apps/flowkit_live/" ]; then
+                (cd "$app" && bash test/support/pg16.sh mix test --warnings-as-errors) || status=1
+              else
+                (cd "$app" && mix test --warnings-as-errors) || status=1
+              fi
             done
           fi
 
