@@ -45,6 +45,12 @@ defmodule FlowkitLive.Reader do
   WHERE namespace = $1 AND run_id = $2
   """
 
+  @watch_sql """
+  SELECT revision, status, lease_signature
+  FROM inspector_gate.run_watch
+  WHERE namespace = $1 AND run_id = $2
+  """
+
   @query_timeout 5_000
   @max_limit 50
   @max_trace_entries 200
@@ -130,6 +136,23 @@ defmodule FlowkitLive.Reader do
         [row] -> parse_definition_row(row, ns, run_id)
         [] -> :not_found
         _ -> {:error, :unavailable}
+      end
+    end
+  end
+
+  def watch(conn, ns, run_id) do
+    with :ok <- validate_namespace(ns),
+         :ok <- validate_run_id(run_id),
+         {:ok, rows} <- query(conn, @watch_sql, [ns, run_id]) do
+      case rows do
+        [[revision, status, lease_signature]] ->
+          parse_watch_row(revision, status, lease_signature)
+
+        [] ->
+          :not_found
+
+        _ ->
+          {:error, :unavailable}
       end
     end
   end
@@ -560,6 +583,17 @@ defmodule FlowkitLive.Reader do
   end
 
   defp parse_definition_row(_row, _ns, _run_id), do: {:error, :unavailable}
+
+  defp parse_watch_row(revision, status, lease_signature) do
+    if valid_bigint?(revision) and valid_text?(status) and valid_md5?(lease_signature) do
+      {:ok, %{revision: revision, status: status, lease_signature: lease_signature}}
+    else
+      {:error, :unavailable}
+    end
+  end
+
+  defp valid_md5?(value) when is_binary(value), do: Regex.match?(~r/\A[0-9a-f]{32}\z/, value)
+  defp valid_md5?(_value), do: false
 
   defp validate_pin(workflow_id, definition_id, version, definition_hash) do
     if valid_text?(workflow_id) and valid_text?(definition_id) and valid_text?(version) and

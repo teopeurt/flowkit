@@ -440,4 +440,25 @@ FlowkitStore.Repo.query!(
   []
 )
 
+FlowkitStore.Repo.query!(
+  """
+  CREATE OR REPLACE VIEW inspector_gate.run_watch AS
+  SELECT r.namespace, r.run_id, r.revision, r.status,
+    md5(COALESCE((SELECT string_agg(t.occurrence_id || ':' || t.attempt || ':' || COALESCE(t.available_at::text,'') || ':' || COALESCE(t.lease_expires_at::text,''), '|' ORDER BY t.occurrence_id, t.attempt)
+      FROM inspector_gate.tasks t WHERE t.namespace = r.namespace AND t.run_id = r.run_id), '')) AS lease_signature
+  FROM inspector_gate.runs r
+  """,
+  []
+)
+
+FlowkitStore.Repo.query!(
+  "REVOKE ALL ON inspector_gate.run_watch FROM PUBLIC",
+  []
+)
+
+FlowkitStore.Repo.query!(
+  "GRANT SELECT ON inspector_gate.run_watch TO #{reader_role}",
+  []
+)
+
 IO.puts("executor fixture ready")

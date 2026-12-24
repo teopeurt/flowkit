@@ -29,6 +29,30 @@ defmodule FlowkitLive.TestHost do
     ]
   end
 
+  def enable_follow do
+    Application.put_env(:flowkit_live, :follow, true)
+    Application.put_env(:flowkit_live, :pubsub, FlowkitLive.TestPubSub)
+    Application.put_env(:flowkit_live, :follow_server, FlowkitLive.Follow)
+    :ok
+  end
+
+  def follow_opts(db, opts \\ []) do
+    Keyword.merge(
+      [
+        name: FlowkitLive.Follow,
+        reader: db,
+        pubsub: FlowkitLive.TestPubSub,
+        interval_ms: 700
+      ],
+      opts
+    )
+  end
+
+  def start_follow(db, opts \\ []) do
+    enable_follow()
+    FlowkitLive.Follow.start_link(follow_opts(db, opts))
+  end
+
   defp review_flow do
     %{
       "id" => "review-flow",

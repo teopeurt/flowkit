@@ -5,12 +5,13 @@ executor runs and projects FlowKit definitions from PostgreSQL. It does not
 change FlowKit evaluation, execution, persistence formats, gRPC, or any sibling
 application.
 
-This slice covers the LV1–LV7 gates: an authenticated optional mount, bounded,
+This slice covers the LV1–LV8 gates: an authenticated optional mount, bounded,
 tenant-scoped run summaries, read-only definition pages plus pinned run
 overlays, a filterable/paged run explorer with stage and wait/timer summaries,
-a separate trace view for durable history and interpreter transitions, and a
+a separate trace view for durable history and interpreter transitions, a
 read-only per-run diagnostics view for tasks, branch plans, branches, joins and
-an operations count. Graph execution timelines, live follow and distribution
+an operations count, and opt-in live follow with coalesced polling, pause/resume,
+stale display and terminal stop. Graph execution timelines and distribution
 remain subsequent milestones.
 
 ## Host integration
@@ -43,6 +44,21 @@ The host owns the trusted server configuration:
 - `config :flowkit_live, :read_observer` — optional zero-arity host callback
   used by the local test host to count authorized reads. It receives no row or
   payload values.
+- `config :flowkit_live, :pubsub` — optional `Phoenix.PubSub` server name used
+  for live follow (the test host uses `FlowkitLive.TestPubSub`).
+- `config :flowkit_live, :follow` — optional opt-in live follow switch. Set it
+  to `true` (default server `FlowkitLive.Follow`) or a keyword map
+  `[server: ..., pubsub: ...]`. Live follow starts only when this is enabled
+  and the configured `FlowkitLive.Follow` process and PubSub are alive; when
+  absent, the existing manual Refresh behavior is unchanged.
+
+Live follow uses the host-started child below (with the same reader connection
+and PubSub server used by the Inspector):
+
+```elixir
+{FlowkitLive.Follow,
+ [name: FlowkitLive.Follow, reader: db_pid, pubsub: MyApp.PubSub, interval_ms: 700]}
+```
 
 `/flowkit` renders a scoped, filterable run explorer from
 `FlowkitLive.Reader.overview/5`; `/flowkit?run=<run_id>` renders the linked safe
@@ -364,6 +380,108 @@ and this README, dropping `inspector_gate.run_diagnostics` with its
 host-owned reader connection. No executor state, migrations or store rows are
 written by the diagnostics reads.
 
+## Live follow (LV8)
+
+Live follow is opt-in. When `config :flowkit_live, :follow` is enabled and the
+`FlowkitLive.Follow` process is running, run views (`?run=<id>`, `view=statechart`,
+`view=workflow`, `view=trace`, `view=diagnostics`) subscribe to their namespace
+run topic and register as a watcher after authorization. List and definitions
+pages never follow.
+
+- **Coalesced polling.** A single interval timer (default 700 ms) calls
+  `FlowkitLive.Reader.watch/3` at most once per watched `{namespace, run_id}`
+  regardless of how many viewers are watching that run. The first observed
+  snapshot is broadcast too (a viewer registered before the first tick is never
+  left waiting for a second change); subsequent identical snapshots are not
+  re-broadcast. The process never writes to PostgreSQL.
+- **Namespaced topic and payload.** Broadcasts go through `Phoenix.PubSub` on
+  `"flowkit_follow:<encoded_namespace>:<encoded_run_id>"` (each component
+  URL-safe base64 encoded without padding, so `:` inside a namespace or run id
+  cannot collide with another pair) as
+  `{:flowkit_follow, %{namespace: ns, run_id: id, revision: rev, status: st, lease_signature: sig}}`.
+  Different namespaces with the same run id have separate topics and watch
+  entries, so follow never crosses a tenant boundary.
+- **Bounded memory.** There is one watch entry per run, one timer, terminal
+  entries are evicted, watcher pids are monitored and dropped on `:DOWN`, and an
+  entry is removed when its last watcher calls `unwatch/4`, dies, or is
+  unsubscribed (including on socket termination or authorization denial).
+- **Refresh within two seconds locally.** The default 700 ms interval refreshes
+  a changed run or lease projection well within two seconds locally; tests inject
+  a short interval and deterministic stub readers.
+- **Relevance.** A `revision`/`status` change reloads the detail, statechart/
+  workflow overlay or trace view. A `lease_signature` change reloads diagnostics
+  (and any revision/status change reloads diagnostics as well); lease changes on
+  detail/overlay/trace alone do not reload those pages. The lease signature is
+  computed independently of the parent run revision from rescheduled task
+  `available_at`/`lease_expires_at`, so a lease/task change is observed even
+  when `runs.revision` is unchanged (for example the parked attempt-2 task).
+- **Authorization on every follow message.** Each incoming `{:flowkit_follow, …}`
+  payload is validated for the full shape before use (malformed payloads are
+  ignored without reloading or crashing) and re-checks `Access.scope/2` before
+  reloading. A denial clears prior data, drops the subscription/watch and
+  redirects to `/forbidden` with no new read. A namespace change is also treated
+  as denial and cleared.
+- **Pause / resume.** `#follow-pause` and `#follow-resume` toggle follow without
+  discarding data. Paused views stop subscribing/watching and ignore follow
+  messages; the page shows `Paused — showing data as of <UTC>`. Resuming
+  re-subscribes/re-watches (only marking follow active when both subscribe and
+  watch succeed) and reloads the current page once. If Follow/PubSub is not
+  running, the page surfaces `Live follow is unavailable — showing data as of
+  <UTC>. Use Resume to retry.` and keeps `#follow-resume` available for retry;
+  a successful retry re-subscribes and reloads. A paused view still re-authorizes
+  on resume before reloading.
+- **Stale display.** If a follow reload fails with reader unavailable, the last
+  successfully loaded rows are kept and an explicit stale marker is shown with
+  the last-good UTC time (and the last attempt time). On the next successful
+  reload the marker clears. Authorization denial never keeps data.
+- **Terminal stop.** `Completed`, `Failed` and `Cancelled` are terminal. The
+  Follow process broadcasts the terminal state once, evicts the watch entry and
+  stops polling. The view reloads once, stops following, and shows
+  `Run finished — follow stopped`. Later synthetic messages or broadcasts do not
+  reload it.
+- **Reconnect.** Mount and `handle_params` rebuild durable page state from the
+  database and re-subscribe/re-watch when follow is enabled; a reconnected
+  socket gets fresh durable state and resumes following the same run.
+- **No every-intermediate-snapshot promise.** Follow observes durable state only
+  at each polling tick. Multiple intermediate commits between ticks can be
+  coalesced/skipped; the page shows the latest durable state observed, not a
+  claim that every intermediate snapshot was displayed. PubSub only wakes
+  viewers; PostgreSQL remains the source of truth.
+- **Reader shape.** `FlowkitLive.Reader.watch/3` binds namespace and run id and
+  returns `{:ok, %{revision: int, status: binary, lease_signature: binary}}`,
+  `:not_found`, `{:error, :invalid}` (invalid identifiers) or
+  `{:error, :unavailable}` (query failure/malformed row). It validates the
+  integer revision, nonempty status and 32-character lowercase md5 signature.
+
+### Live follow SQL and grants
+
+The disposable fixture adds `inspector_gate.run_watch`, owned by the setup
+identity, revokes PUBLIC, and grants SELECT only to `inspector_reader`:
+
+```sql
+CREATE OR REPLACE VIEW inspector_gate.run_watch AS
+SELECT r.namespace, r.run_id, r.revision, r.status,
+  md5(COALESCE((SELECT string_agg(t.occurrence_id || ':' || t.attempt || ':' || COALESCE(t.available_at::text,'') || ':' || COALESCE(t.lease_expires_at::text,''), '|' ORDER BY t.occurrence_id, t.attempt)
+    FROM inspector_gate.tasks t WHERE t.namespace = r.namespace AND t.run_id = r.run_id), '')) AS lease_signature
+FROM inspector_gate.runs r;
+
+REVOKE ALL ON inspector_gate.run_watch FROM PUBLIC;
+GRANT SELECT ON inspector_gate.run_watch TO inspector_reader;
+```
+
+`Follow` accepts injectable `reader:` (a connection pid or zero-arity function
+returning `{:ok, conn} | :error`), `watch_reader:` (default
+`&FlowkitLive.Reader.watch/3`, used by stubbed tests), `pubsub:` and
+`interval_ms:`. The test host enables follow with its reader connection and
+starts `FlowkitLive.Follow`; the browser host does the same.
+
+Rollback for live follow is clearing/removing `config :flowkit_live, :follow`,
+stopping the `FlowkitLive.Follow` child and dropping the `#follow-pause`/
+`#follow-resume` controls and follow notices/handlers from `FlowkitLive.Inspector`.
+The optional `run_watch` view can be dropped with its `inspector_reader` grant;
+`Reader.watch/3` remains an additive read helper. No executor state, migrations
+or store rows are written by live follow.
+
 ## Proven dependency versions
 
 Resolved in `mix.lock` for Elixir 1.18.3 / OTP 27 on Linux:
@@ -464,7 +582,10 @@ Then:
 4. Verify the scoped list (only alpha: `approval-demo`, `second`; not beta's
    `private`), the linked detail `/flowkit?run=approval-demo` showing
    `#run-status` `Completed`, local JS responses for `/inspector-assets/...`,
-   and the WebSocket upgrade `/live/websocket`. Toggle the browser offline and
+   and the WebSocket upgrade `/live/websocket`. The browser host starts
+   `FlowkitLive.Follow` with its reader connection and enables `:follow`; a
+   finished run shows `Run finished — follow stopped`, and a live run view
+   exposes `#follow-pause` / `#follow-resume`. Toggle the browser offline and
    online to exercise actual LiveView reconnect/recovery.
 5. Observe the read count at `GET /test/status` (JSON `read_count` and
    `granted`) or on `/test-controls` (auto-refreshed). Every authorized Reader
@@ -492,6 +613,7 @@ mix credo
 mix dialyzer
 bash test/support/pg16.sh mix test test/explorer_test.exs --trace
 bash test/support/pg16.sh mix test test/surface_test.exs --trace
+bash test/support/pg16.sh mix test test/live_follow_test.exs test/follow_integration_test.exs --trace
 bash test/support/pg16.sh mix test --warnings-as-errors
 ```
 
@@ -503,10 +625,11 @@ hosted CI.
 
 ## Rollback and remaining visibility gaps
 
-Rollback is unmounting the `flowkit_live/1` route, shutting down the
+Rollback is unmounting the `flowkit_live/1` route, clearing the opt-in
+`:follow` setting and stopping the `FlowkitLive.Follow` child, shutting down the
 host-owned Inspector `Postgrex` connection, and dropping the disposable
-`run_overview`/`run_trace`/`run_definitions`/`run_diagnostics` views and reader
-grants. No executor migrations or store writes are involved.
+`run_overview`/`run_trace`/`run_definitions`/`run_diagnostics`/`run_watch` views
+and reader grants. No executor migrations or store writes are involved.
 
 Remaining visibility gaps for this gate:
 
@@ -532,6 +655,11 @@ Remaining visibility gaps for this gate:
   at the first 200 entries with explicit notices.
 - Host authentication, production schema selection and TLS deployment remain
   host-owned and out of scope for the fixed disposable fixture.
-- Graph execution timelines, live follow, distribution and other later
-  milestones are not delivered by these gates.
+- Live follow polls durable state at a fixed interval (default 700 ms); it does
+  not promise every intermediate snapshot/between-tick commit is displayed, and
+  PubSub messages only wake authorized viewers. Lease observation comes from the
+  `run_watch` lease signature over task `available_at`/`lease_expires_at` and
+  stays recorded metadata, not worker health.
+- Graph execution timelines, distribution and other later milestones are not
+  delivered by these gates.
 - Browser evidence was recorded only with disposable synthetic fixture data.

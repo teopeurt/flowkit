@@ -37,6 +37,8 @@ defmodule FlowkitLive.BrowserHost do
     Application.put_env(:flowkit_live, :read_observer, &FlowkitLive.TestPolicy.record_read/0)
     Application.put_env(:flowkit_live, :definitions, &FlowkitLive.TestHost.definitions/0)
 
+    {:ok, follow} = FlowkitLive.TestHost.start_follow(db)
+
     {:ok, _endpoint} = FlowkitLive.TestEndpoint.start_link()
 
     parent = self()
@@ -49,7 +51,7 @@ defmodule FlowkitLive.BrowserHost do
     IO.puts("http://127.0.0.1:#{port}/")
 
     receive do
-      :shutdown -> shutdown(db)
+      :shutdown -> shutdown(db, follow)
     end
   end
 
@@ -62,7 +64,9 @@ defmodule FlowkitLive.BrowserHost do
     port
   end
 
-  defp shutdown(db) do
+  defp shutdown(db, follow) do
+    stop_process(follow)
+
     if Process.alive?(db) do
       try do
         GenServer.stop(db, :normal, 5_000)
@@ -72,6 +76,16 @@ defmodule FlowkitLive.BrowserHost do
     end
 
     System.halt(0)
+  end
+
+  defp stop_process(pid) do
+    if Process.alive?(pid) do
+      try do
+        GenServer.stop(pid, :normal, 5_000)
+      catch
+        :exit, _reason -> :ok
+      end
+    end
   end
 end
 

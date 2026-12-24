@@ -13,13 +13,39 @@ defmodule FlowkitLive.Inspector do
 
   alias FlowkitLive.Access
   alias FlowkitLive.Definitions
+  alias FlowkitLive.Follow
   alias FlowkitLive.Reader
 
   @forbidden "/forbidden"
   @page_limit 50
   @statuses ["Running", "Waiting", "Completed", "Failed", "Cancelled"]
+  @terminal_statuses ["Completed", "Failed", "Cancelled"]
   @max_limit 50
   @max_bigint 9_223_372_036_854_775_807
+  @content_assigns [
+    :page,
+    :data,
+    :rows,
+    :row,
+    :error,
+    :selected_run,
+    :selected_view,
+    :selected_definition,
+    :selected_status,
+    :selected_cursor,
+    :selected_limit,
+    :next_cursor,
+    :base_path,
+    :definitions,
+    :definition_detail,
+    :definition_error,
+    :overlay_detail,
+    :overlay_error,
+    :trace_detail,
+    :trace_error,
+    :diagnostics_detail,
+    :diagnostics_error
+  ]
 
   @inspector_css """
   .inspector__nav {
@@ -218,7 +244,81 @@ defmodule FlowkitLive.Inspector do
     end
   end
 
+  def handle_event("pause", _params, socket) do
+    {:noreply, pause_follow(socket)}
+  end
+
+  def handle_event("resume", _params, socket) do
+    case resume_follow(socket) do
+      {:ok, socket} -> {:noreply, socket}
+      {:denied, socket} -> {:noreply, redirect(socket, to: @forbidden)}
+    end
+  end
+
   def handle_event(_event, _params, socket), do: {:noreply, socket}
+
+  @impl true
+  def handle_info({:flowkit_follow, payload}, socket) do
+    case payload do
+      %{
+        namespace: namespace,
+        run_id: run_id,
+        revision: revision,
+        status: status,
+        lease_signature: signature
+      } ->
+        if follow_payload_valid?(namespace, run_id, revision, status, signature) do
+          {:noreply, route_follow_payload(socket, namespace, run_id, payload)}
+        else
+          {:noreply, socket}
+        end
+
+      _other ->
+        {:noreply, socket}
+    end
+  end
+
+  def handle_info(_message, socket), do: {:noreply, socket}
+
+  defp follow_payload_valid?(namespace, run_id, revision, status, signature) do
+    valid_follow_text?(namespace) and valid_follow_text?(run_id) and
+      is_integer(revision) and revision >= 0 and
+      valid_follow_text?(status) and valid_follow_text?(signature)
+  end
+
+  defp valid_follow_text?(value) when is_binary(value) do
+    byte_size(value) in 1..255 and String.valid?(value) and
+      :binary.match(value, <<0>>) == :nomatch
+  end
+
+  defp valid_follow_text?(_value), do: false
+
+  defp route_follow_payload(socket, namespace, run_id, payload) do
+    follow = Map.get(socket.assigns, :follow)
+
+    cond do
+      follow == nil ->
+        socket
+
+      follow.namespace != namespace or follow.run_id != run_id ->
+        socket
+
+      Map.get(socket.assigns, :follow_paused, false) ->
+        socket
+
+      Map.get(socket.assigns, :follow_terminal, false) ->
+        socket
+
+      true ->
+        handle_follow_message(socket, follow, payload)
+    end
+  end
+
+  @impl true
+  def terminate(_reason, socket) do
+    _ = stop_follow(socket)
+    :ok
+  end
 
   @impl true
   def render(assigns) do
@@ -249,6 +349,29 @@ defmodule FlowkitLive.Inspector do
           </button>
         </div>
       </header>
+
+      <div :if={@follow != nil and not @follow_terminal} id="follow-controls" class="panel__meta">
+        <button
+          :if={not @follow_paused and not @follow_unavailable}
+          id="follow-pause"
+          type="button"
+          class="button"
+          phx-click="pause"
+          aria-label="Pause live follow"
+        >
+          Pause follow
+        </button>
+        <button
+          :if={@follow_paused or @follow_unavailable}
+          id="follow-resume"
+          type="button"
+          class="button"
+          phx-click="resume"
+          aria-label="Resume live follow"
+        >
+          Resume follow
+        </button>
+      </div>
 
       <p
         :if={@page == :index and @overlay_error == :unavailable}
@@ -317,6 +440,42 @@ defmodule FlowkitLive.Inspector do
         class="notice"
       >
         Run not found in your authorized scope.
+      </p>
+
+      <p
+        :if={@stale}
+        id="follow-stale"
+        role="alert"
+        class="notice"
+      >
+        Live follow reload failed — showing stale data as of {format_datetime(@last_loaded_at)} (last attempt {format_datetime(@stale_at)}).
+      </p>
+
+      <p
+        :if={@follow_paused}
+        id="follow-paused"
+        role="status"
+        class="notice"
+      >
+        Paused — showing data as of {format_datetime(@last_loaded_at)}.
+      </p>
+
+      <p
+        :if={@follow_unavailable}
+        id="follow-unavailable"
+        role="status"
+        class="notice"
+      >
+        Live follow is unavailable — showing data as of {format_datetime(@last_loaded_at)}. Use Resume to retry.
+      </p>
+
+      <p
+        :if={@follow_terminal}
+        id="follow-terminal"
+        role="status"
+        class="notice"
+      >
+        Run finished — follow stopped.
       </p>
 
       <section :if={@row} id="run-detail" class="panel" aria-labelledby="run-detail-heading">
@@ -1313,7 +1472,16 @@ defmodule FlowkitLive.Inspector do
       trace_detail: nil,
       trace_error: nil,
       diagnostics_detail: nil,
-      diagnostics_error: nil
+      diagnostics_error: nil,
+      follow: nil,
+      follow_subscribed: false,
+      follow_paused: false,
+      follow_terminal: false,
+      follow_unavailable: false,
+      follow_seen: nil,
+      stale: false,
+      stale_at: nil,
+      last_loaded_at: nil
     )
   end
 
@@ -1325,7 +1493,13 @@ defmodule FlowkitLive.Inspector do
 
     case Access.scope(policy, identity) do
       {:ok, namespace} ->
-        {:ok, load(socket, namespace, selector)}
+        socket =
+          socket
+          |> load(namespace, selector)
+          |> mark_loaded(selector)
+          |> configure_follow(namespace, selector)
+
+        {:ok, socket}
 
       :denied ->
         {:denied, clear(socket)}
@@ -1334,8 +1508,20 @@ defmodule FlowkitLive.Inspector do
 
   defp clear(socket) do
     socket
+    |> stop_follow()
     |> reset_content()
-    |> assign(base_path: "/")
+    |> assign(
+      base_path: "/",
+      follow: nil,
+      follow_subscribed: false,
+      follow_paused: false,
+      follow_terminal: false,
+      follow_unavailable: false,
+      follow_seen: nil,
+      stale: false,
+      stale_at: nil,
+      last_loaded_at: nil
+    )
   end
 
   defp reset_content(socket) do
@@ -1363,6 +1549,423 @@ defmodule FlowkitLive.Inspector do
       diagnostics_error: nil
     )
   end
+
+  defp mark_loaded(socket, selector) do
+    if run_view_selector?(selector) and run_page_loaded?(socket.assigns, selector) do
+      socket
+      |> assign(stale: false, stale_at: nil, last_loaded_at: DateTime.utc_now())
+      |> remember_detail_baseline(selector)
+    else
+      socket
+    end
+  end
+
+  defp remember_detail_baseline(socket, {:run, _run_id}) do
+    row = Map.get(socket.assigns, :row)
+    seen = Map.get(socket.assigns, :follow_seen)
+    lease_signature = if is_map(seen), do: Map.get(seen, :lease_signature), else: nil
+
+    if is_map(row) and is_binary(Map.get(row, :id)) and is_binary(Map.get(row, :status)) and
+         is_integer(Map.get(row, :revision)) do
+      assign(socket,
+        follow_seen: %{
+          revision: row.revision,
+          status: row.status,
+          lease_signature: lease_signature
+        }
+      )
+    else
+      socket
+    end
+  end
+
+  defp remember_detail_baseline(socket, _selector), do: socket
+
+  defp run_view_selector?({:run, run_id}) when is_binary(run_id), do: true
+  defp run_view_selector?({:overlay, run_id, _view}) when is_binary(run_id), do: true
+  defp run_view_selector?({:trace, run_id}) when is_binary(run_id), do: true
+  defp run_view_selector?({:diagnostics, run_id}) when is_binary(run_id), do: true
+  defp run_view_selector?(_selector), do: false
+
+  defp run_page_loaded?(assigns, {:run, _run_id}),
+    do: assigns[:row] != nil and assigns[:error] == nil
+
+  defp run_page_loaded?(assigns, {:overlay, _run_id, _view}) do
+    assigns[:overlay_detail] != nil and assigns[:overlay_error] == nil
+  end
+
+  defp run_page_loaded?(assigns, {:trace, _run_id}) do
+    assigns[:trace_detail] != nil and assigns[:trace_error] == nil
+  end
+
+  defp run_page_loaded?(assigns, {:diagnostics, _run_id}) do
+    assigns[:diagnostics_detail] != nil and assigns[:diagnostics_error] == nil
+  end
+
+  defp run_page_loaded?(_assigns, _selector), do: false
+
+  defp configure_follow(socket, namespace, selector) do
+    case follow_run_id(selector) do
+      nil ->
+        deactivate_follow(socket)
+
+      run_id ->
+        case follow_settings() do
+          nil -> deactivate_follow(socket)
+          settings -> activate_follow(socket, namespace, run_id, settings)
+        end
+    end
+  end
+
+  defp follow_run_id({:run, run_id}) when is_binary(run_id), do: run_id
+  defp follow_run_id({:overlay, run_id, _view}) when is_binary(run_id), do: run_id
+  defp follow_run_id({:trace, run_id}) when is_binary(run_id), do: run_id
+  defp follow_run_id({:diagnostics, run_id}) when is_binary(run_id), do: run_id
+  defp follow_run_id(_selector), do: nil
+
+  defp deactivate_follow(socket) do
+    socket
+    |> stop_follow()
+    |> assign(
+      follow: nil,
+      follow_subscribed: false,
+      follow_paused: false,
+      follow_terminal: false,
+      follow_unavailable: false,
+      follow_seen: nil,
+      stale: false,
+      stale_at: nil,
+      last_loaded_at: nil
+    )
+  end
+
+  defp activate_follow(socket, namespace, run_id, settings) do
+    previous = Map.get(socket.assigns, :follow)
+
+    same_run? =
+      previous != nil and Map.get(previous, :namespace) == namespace and
+        Map.get(previous, :run_id) == run_id
+
+    socket = if same_run?, do: socket, else: reset_follow_for_run(socket)
+
+    follow = %{
+      namespace: namespace,
+      run_id: run_id,
+      topic: Follow.topic(namespace, run_id),
+      server: settings.server,
+      pubsub: settings.pubsub
+    }
+
+    socket = assign(socket, follow: follow)
+
+    if Map.get(socket.assigns, :follow_paused, false) or
+         Map.get(socket.assigns, :follow_terminal, false) do
+      stop_follow(socket)
+    else
+      case ensure_follow_active(socket) do
+        {:ok, socket} -> assign(socket, follow_unavailable: false)
+        {:error, socket} -> stop_follow(socket) |> assign(follow_unavailable: true)
+      end
+    end
+  end
+
+  defp reset_follow_for_run(socket) do
+    socket
+    |> stop_follow()
+    |> assign(
+      follow_paused: false,
+      follow_terminal: false,
+      follow_unavailable: false,
+      follow_seen: nil,
+      stale: false,
+      stale_at: nil
+    )
+  end
+
+  defp follow_settings do
+    case Application.get_env(:flowkit_live, :follow) do
+      true -> build_follow_settings([])
+      opts when is_list(opts) -> build_follow_settings(opts)
+      opts when is_map(opts) -> build_follow_settings(Map.to_list(opts))
+      _other -> nil
+    end
+  end
+
+  defp build_follow_settings(opts) do
+    pubsub =
+      Keyword.get(opts, :pubsub) ||
+        Application.get_env(:flowkit_live, :pubsub, FlowkitLive.TestPubSub)
+
+    server =
+      Keyword.get(opts, :server) ||
+        Application.get_env(:flowkit_live, :follow_server, FlowkitLive.Follow)
+
+    %{pubsub: pubsub, server: server}
+  end
+
+  defp follow_runtime_alive?(follow) do
+    process_alive?(follow.server) and process_alive?(follow.pubsub)
+  end
+
+  defp process_alive?(pid) when is_pid(pid), do: Process.alive?(pid)
+  defp process_alive?(name) when is_atom(name), do: Process.whereis(name) != nil
+  defp process_alive?(_other), do: false
+
+  defp ensure_follow_active(socket) do
+    follow = Map.get(socket.assigns, :follow)
+
+    cond do
+      follow == nil ->
+        {:ok, socket}
+
+      not follow_runtime_alive?(follow) ->
+        {:error, socket}
+
+      not Phoenix.LiveView.connected?(socket) ->
+        {:ok, socket}
+
+      Map.get(socket.assigns, :follow_subscribed, false) ->
+        {:ok, socket}
+
+      true ->
+        activate_follow_subscription(socket, follow)
+    end
+  end
+
+  defp activate_follow_subscription(socket, follow) do
+    case safe_pubsub_subscribe(follow.pubsub, follow.topic) do
+      :ok ->
+        case safe_follow_watch(follow.server, follow.namespace, follow.run_id, self()) do
+          :ok ->
+            {:ok, assign(socket, follow_subscribed: true)}
+
+          _error ->
+            _ = safe_pubsub_unsubscribe(follow.pubsub, follow.topic)
+            {:error, socket}
+        end
+
+      _error ->
+        {:error, socket}
+    end
+  end
+
+  defp stop_follow(socket) do
+    case Map.get(socket.assigns, :follow) do
+      nil ->
+        socket
+
+      follow ->
+        if Map.get(socket.assigns, :follow_subscribed, false) do
+          _ = safe_pubsub_unsubscribe(follow.pubsub, follow.topic)
+          _ = safe_follow_unwatch(follow.server, follow.namespace, follow.run_id, self())
+        end
+
+        assign(socket, follow_subscribed: false)
+    end
+  end
+
+  defp safe_pubsub_subscribe(pubsub, topic) do
+    case Phoenix.PubSub.subscribe(pubsub, topic) do
+      :ok -> :ok
+      _other -> {:error, :unavailable}
+    end
+  rescue
+    _ -> {:error, :unavailable}
+  catch
+    _kind, _reason -> {:error, :unavailable}
+  end
+
+  defp safe_pubsub_unsubscribe(pubsub, topic) do
+    Phoenix.PubSub.unsubscribe(pubsub, topic)
+  rescue
+    _ -> :error
+  catch
+    _kind, _reason -> :error
+  end
+
+  defp safe_follow_watch(server, namespace, run_id, watcher_pid) do
+    case Follow.watch(server, namespace, run_id, watcher_pid) do
+      :ok -> :ok
+      _other -> {:error, :unavailable}
+    end
+  rescue
+    _ -> {:error, :unavailable}
+  catch
+    _kind, _reason -> {:error, :unavailable}
+  end
+
+  defp safe_follow_unwatch(server, namespace, run_id, watcher_pid) do
+    Follow.unwatch(server, namespace, run_id, watcher_pid)
+  rescue
+    _ -> {:error, :unavailable}
+  catch
+    _kind, _reason -> {:error, :unavailable}
+  end
+
+  defp pause_follow(socket) do
+    follow = Map.get(socket.assigns, :follow)
+    paused? = Map.get(socket.assigns, :follow_paused, false)
+    terminal? = Map.get(socket.assigns, :follow_terminal, false)
+
+    if follow == nil or paused? or terminal? do
+      socket
+    else
+      loaded_at = Map.get(socket.assigns, :last_loaded_at) || DateTime.utc_now()
+
+      socket
+      |> stop_follow()
+      |> assign(
+        follow_paused: true,
+        follow_unavailable: false,
+        last_loaded_at: loaded_at
+      )
+    end
+  end
+
+  defp resume_follow(socket) do
+    follow = Map.get(socket.assigns, :follow)
+    paused? = Map.get(socket.assigns, :follow_paused, false)
+    unavailable? = Map.get(socket.assigns, :follow_unavailable, false)
+    terminal? = Map.get(socket.assigns, :follow_terminal, false)
+
+    if follow == nil or (not paused? and not unavailable?) or terminal? do
+      {:ok, socket}
+    else
+      authorize_resume(socket, follow)
+    end
+  end
+
+  defp authorize_resume(socket, follow) do
+    policy = Application.get_env(:flowkit_live, :policy)
+
+    case Access.scope(policy, retained_identity(socket)) do
+      {:ok, namespace} -> resume_namespace(socket, namespace, follow)
+      :denied -> {:denied, clear(socket)}
+    end
+  end
+
+  defp resume_namespace(socket, namespace, follow) when namespace == follow.namespace do
+    case ensure_follow_active(socket) do
+      {:ok, socket} ->
+        socket = assign(socket, follow_paused: false, follow_unavailable: false)
+        {:ok, reload_for_follow(socket, namespace, Map.get(socket.assigns, :follow_seen))}
+
+      {:error, socket} ->
+        socket = assign(socket, follow_unavailable: true)
+        {:ok, reload_for_follow(socket, namespace, Map.get(socket.assigns, :follow_seen))}
+    end
+  end
+
+  defp resume_namespace(socket, _namespace, _follow), do: {:denied, clear(socket)}
+
+  defp handle_follow_message(socket, follow, payload) do
+    policy = Application.get_env(:flowkit_live, :policy)
+
+    case Access.scope(policy, retained_identity(socket)) do
+      {:ok, namespace} when namespace == follow.namespace ->
+        process_follow_payload(socket, payload)
+
+      {:ok, _other_namespace} ->
+        redirect(clear(socket), to: @forbidden)
+
+      :denied ->
+        redirect(clear(socket), to: @forbidden)
+    end
+  end
+
+  defp process_follow_payload(socket, payload) do
+    follow = Map.get(socket.assigns, :follow)
+    kind = page_kind(socket)
+    seen = Map.get(socket.assigns, :follow_seen)
+
+    new_seen = %{
+      revision: payload.revision,
+      status: payload.status,
+      lease_signature: payload.lease_signature
+    }
+
+    changed_run? =
+      seen == nil or seen.revision != new_seen.revision or seen.status != new_seen.status
+
+    changed_lease? = seen == nil or seen.lease_signature != new_seen.lease_signature
+    terminal? = new_seen.status in @terminal_statuses
+    relevant? = terminal? or follow_relevant?(kind, changed_run?, changed_lease?)
+
+    socket =
+      if relevant? do
+        reload_for_follow(socket, follow.namespace, new_seen)
+      else
+        assign(socket, follow_seen: new_seen)
+      end
+
+    if terminal? do
+      socket
+      |> stop_follow()
+      |> assign(follow_terminal: true, follow_paused: false, follow_seen: new_seen)
+    else
+      socket
+    end
+  end
+
+  defp page_kind(socket) do
+    case {Map.get(socket.assigns, :selected_run), Map.get(socket.assigns, :selected_view)} do
+      {run_id, nil} when is_binary(run_id) -> :detail
+      {run_id, view} when is_binary(run_id) and view in ["statechart", "workflow"] -> :overlay
+      {run_id, "trace"} when is_binary(run_id) -> :trace
+      {run_id, "diagnostics"} when is_binary(run_id) -> :diagnostics
+      _other -> :other
+    end
+  end
+
+  defp follow_relevant?(:diagnostics, changed_run?, changed_lease?),
+    do: changed_run? or changed_lease?
+
+  defp follow_relevant?(:detail, changed_run?, _changed_lease?), do: changed_run?
+  defp follow_relevant?(:overlay, changed_run?, _changed_lease?), do: changed_run?
+  defp follow_relevant?(:trace, changed_run?, _changed_lease?), do: changed_run?
+  defp follow_relevant?(_kind, changed_run?, _changed_lease?), do: changed_run?
+
+  defp reload_for_follow(socket, namespace, new_seen) do
+    snapshot = Map.take(socket.assigns, @content_assigns)
+    selector = selector_from_assign(socket)
+    kind = page_kind(socket)
+    updated = load(socket, namespace, selector)
+
+    case reload_outcome(updated.assigns, kind) do
+      :ok ->
+        assign(updated,
+          stale: false,
+          stale_at: nil,
+          last_loaded_at: DateTime.utc_now(),
+          follow_seen: new_seen
+        )
+
+      :not_found ->
+        assign(updated, stale: false, stale_at: nil, follow_seen: new_seen)
+
+      :unavailable ->
+        updated
+        |> assign(snapshot)
+        |> assign(stale: true, stale_at: DateTime.utc_now(), follow_seen: new_seen)
+    end
+  end
+
+  defp reload_outcome(assigns, :detail), do: page_outcome(assigns[:row], assigns[:error])
+
+  defp reload_outcome(assigns, :overlay),
+    do: page_outcome(assigns[:overlay_detail], assigns[:overlay_error])
+
+  defp reload_outcome(assigns, :trace),
+    do: page_outcome(assigns[:trace_detail], assigns[:trace_error])
+
+  defp reload_outcome(assigns, :diagnostics),
+    do: page_outcome(assigns[:diagnostics_detail], assigns[:diagnostics_error])
+
+  defp reload_outcome(_assigns, _kind), do: :unavailable
+
+  defp page_outcome(detail, nil) when detail != nil, do: :ok
+  defp page_outcome(_detail, :not_found), do: :not_found
+  defp page_outcome(_detail, _error), do: :unavailable
 
   defp load(socket, _namespace, :definitions_mount) do
     socket
@@ -2626,6 +3229,12 @@ defmodule FlowkitLive.Inspector do
   end
 
   defp format_time(_), do: "Unavailable"
+
+  defp format_datetime(%DateTime{} = datetime) do
+    Calendar.strftime(datetime, "%Y-%m-%d %H:%M:%S UTC")
+  end
+
+  defp format_datetime(_other), do: "unavailable"
 
   defp format_trace_time(nil), do: "unavailable"
 
