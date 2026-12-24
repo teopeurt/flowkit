@@ -8,6 +8,7 @@ defmodule FlowkitLang.MixProject do
       elixir: "~> 1.18",
       start_permanent: Mix.env() == :prod,
       package: package(),
+      dialyzer: [plt_add_apps: [:ex_unit, :mix]],
       deps: deps()
     ]
   end
