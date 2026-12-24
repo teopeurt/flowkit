@@ -1,6 +1,16 @@
 defmodule FlowkitLive.TestHost do
   @moduledoc false
 
+  @canary "INSPECTOR_PRIVATE_CANARY"
+
+  def definitions do
+    [
+      %{key: "review-flow", label: "Review flow", definition: review_flow()},
+      %{key: "approval-portable", label: "Portable approval", definition: portable_approval()},
+      %{key: "kernel-review", label: "Kernel review (latest)", definition: kernel_review_v2()}
+    ]
+  end
+
   def reader_opts do
     [
       hostname: System.fetch_env!("INSPECTOR_READER_HOST"),
@@ -17,6 +27,98 @@ defmodule FlowkitLive.TestHost do
       show_sensitive_data_on_connection_error: false,
       ssl: false
     ]
+  end
+
+  defp review_flow do
+    %{
+      "id" => "review-flow",
+      "version" => 1,
+      "initialStage" => "draft",
+      "input" => %{"request" => "#{@canary}_DEFINITION_INPUT"},
+      "inputTemplate" => %{"body" => "#{@canary}_DEFINITION_TEMPLATE"},
+      "secret" => "#{@canary}_DEFINITION_SECRET",
+      "tracks" => %{
+        "visibility" => %{"initial" => "private", "values" => ["private", "public"]}
+      },
+      "actions" => %{
+        "escalate" => %{
+          "kind" => "system",
+          "to" => "review",
+          "notify" => %{
+            "template" => "#{@canary}_DEFINITION_NOTIFY",
+            "channels" => ["email"]
+          }
+        }
+      },
+      "stages" => %{
+        "draft" => %{
+          "pendingRole" => "author",
+          "entry" => [
+            %{"kind" => "system", "ref" => "prepareDraft"},
+            %{"kind" => "ai", "ref" => "reviewDraft", "gate" => "human"},
+            %{"kind" => "orchestrate", "ref" => "fanOut", "gate" => "human"}
+          ],
+          "actions" => %{
+            "revise" => %{"kind" => "human", "to" => "draft"},
+            "submit" => %{
+              "kind" => "human",
+              "to" => "review",
+              "policy" => "human",
+              "pendingRole" => "reviewer",
+              "guards" => ["hasContent"],
+              "tracks" => %{"visibility" => "private"},
+              "notify" => %{
+                "template" => "#{@canary}_DEFINITION_ACTION_NOTIFY",
+                "channels" => ["email"]
+              }
+            }
+          }
+        },
+        "review" => %{
+          "pendingRole" => "reviewer",
+          "sla" => %{
+            "after" => "72h",
+            "escalate" => %{"action" => "escalate", "notify" => "supervisor"}
+          },
+          "actions" => %{
+            "approve" => %{"kind" => "human", "to" => "done"}
+          }
+        },
+        "done" => %{"final" => true},
+        "archived" => %{"entry" => []}
+      }
+    }
+  end
+
+  defp portable_approval do
+    "../../../../test/conformance/fixtures/portable-approval.json"
+    |> Path.expand(__DIR__)
+    |> File.read!()
+    |> Jason.decode!()
+  end
+
+  defp kernel_review_v2 do
+    %{
+      "id" => "kernel-review",
+      "version" => 2,
+      "initialStage" => "draft",
+      "stages" => %{
+        "draft" => %{
+          "actions" => %{
+            "submit" => %{"kind" => "human", "to" => "review"},
+            "revise" => %{"kind" => "human", "to" => "draft"}
+          }
+        },
+        "review" => %{
+          "actions" => %{
+            "approve" => %{"kind" => "human", "to" => "done"},
+            "return" => %{"kind" => "human", "to" => "draft"}
+          }
+        },
+        "done" => %{"final" => true},
+        "v2-only" => %{"entry" => []}
+      }
+    }
   end
 end
 
@@ -176,6 +278,65 @@ defmodule FlowkitLive.TestLayout do
     margin: 0 0 1rem;
   }
   .empty { margin: 0; color: var(--muted); }
+  .definition-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.75rem; }
+  .definition-list__item {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 0.85rem 1rem;
+    display: grid;
+    gap: 0.25rem;
+  }
+  .definition-meta, .stage__meta { color: var(--muted); font-size: 0.9rem; }
+  .badge {
+    display: inline-block;
+    margin-left: 0.4rem;
+    padding: 0.1rem 0.45rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    font-size: 0.75rem;
+    font-weight: 650;
+  }
+  .badge--initial { border-color: var(--accent); color: var(--accent); }
+  .badge--final { border-style: dashed; }
+  .statechart__stages, .workflow__stages {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 0.85rem;
+  }
+  .stage, .workflow-stage {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 0.85rem 1rem;
+  }
+  .stage--current, .workflow-stage--current {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent);
+  }
+  .stage--visited, .workflow-stage--visited { border-left-width: 4px; }
+  .stage__facts, .action__facts { display: grid; gap: 0.35rem; margin: 0.5rem 0; }
+  .stage__facts > div, .action__facts > div {
+    display: grid;
+    grid-template-columns: minmax(5.5rem, 8rem) 1fr;
+    gap: 0.75rem;
+  }
+  .stage__facts dt, .action__facts dt { color: var(--muted); }
+  .stage__facts dd, .action__facts dd { margin: 0; overflow-wrap: anywhere; }
+  .steps, .transitions, .visits { margin: 0.35rem 0; padding-left: 1.25rem; }
+  .statechart-graph { width: 100%; height: auto; margin-top: 1rem; }
+  .statechart-graph__node { fill: var(--panel); stroke: var(--border); stroke-width: 2; }
+  .statechart-graph__node[data-initial="true"] { stroke: var(--accent); }
+  .statechart-graph__node[data-final="true"] { stroke-dasharray: 4 3; }
+  .statechart-graph__node[data-current="true"] {
+    fill: var(--notice-bg);
+    stroke: var(--accent);
+    stroke-width: 4;
+  }
+  .statechart-graph__label { fill: var(--text); font-size: 12px; font-weight: 650; }
+  .statechart-graph__edge { fill: none; stroke: var(--muted); stroke-width: 1.5; }
+  .statechart-graph__edge-label { fill: var(--muted); font-size: 10px; }
+  .statechart-graph__arrow { fill: var(--muted); }
   .controls {
     max-width: 48rem;
     margin: 0 auto;

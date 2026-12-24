@@ -18,6 +18,13 @@ defmodule FlowkitLive.Reader do
   WHERE namespace = $1 AND run_id = $2
   """
 
+  @definition_sql """
+  SELECT workflow_id, definition_id, version, definition_hash, stage, entry_epoch,
+         kernel_definition, durable_snapshot, stage_visits
+  FROM inspector_gate.run_definitions
+  WHERE namespace = $1 AND run_id = $2
+  """
+
   @query_timeout 5_000
   @max_limit 50
   @max_bigint 9_223_372_036_854_775_807
@@ -48,6 +55,18 @@ defmodule FlowkitLive.Reader do
     end
   end
 
+  def definition(conn, ns, run_id) do
+    with :ok <- validate_namespace(ns),
+         :ok <- validate_run_id(run_id),
+         {:ok, rows} <- query(conn, @definition_sql, [ns, run_id]) do
+      case rows do
+        [row] -> parse_definition_row(row, ns, run_id)
+        [] -> :not_found
+        _ -> {:error, :unavailable}
+      end
+    end
+  end
+
   defp query(conn, sql, params) do
     case Postgrex.query(conn, sql, params, timeout: @query_timeout) do
       {:ok, %Postgrex.Result{rows: rows}} when is_list(rows) -> {:ok, rows}
@@ -63,6 +82,125 @@ defmodule FlowkitLive.Reader do
   defp to_row([run_id, status, revision, updated_at]) do
     %{id: run_id, status: status, revision: revision, updated_at: updated_at}
   end
+
+  defp parse_definition_row(
+         [
+           workflow_id,
+           definition_id,
+           version,
+           definition_hash,
+           stage,
+           entry_epoch,
+           kernel_definition,
+           durable_snapshot,
+           visits
+         ],
+         ns,
+         run_id
+       ) do
+    with {:ok, pin} <- validate_pin(workflow_id, definition_id, version, definition_hash),
+         {:ok, stage} <- validate_optional_stage(stage),
+         {:ok, entry_epoch} <- parse_entry_epoch(entry_epoch),
+         {:ok, visits} <- validate_visits(visits),
+         {:ok, definition} <- select_definition(kernel_definition, durable_snapshot) do
+      row = %{
+        namespace: ns,
+        run_id: run_id,
+        workflow_id: pin.workflow_id,
+        definition_id: pin.definition_id,
+        version: pin.version,
+        definition_hash: pin.definition_hash,
+        stage: stage,
+        entry_epoch: entry_epoch,
+        visits: visits
+      }
+
+      {:ok,
+       %{
+         row: row,
+         pin: pin,
+         stage: stage,
+         entry_epoch: entry_epoch,
+         visits: visits,
+         definition: definition
+       }}
+    end
+  end
+
+  defp parse_definition_row(_row, _ns, _run_id), do: {:error, :unavailable}
+
+  defp validate_pin(workflow_id, definition_id, version, definition_hash) do
+    if valid_text?(workflow_id) and valid_text?(definition_id) and valid_text?(version) and
+         valid_text?(definition_hash) do
+      {:ok,
+       %{
+         workflow_id: workflow_id,
+         definition_id: definition_id,
+         version: version,
+         definition_hash: definition_hash
+       }}
+    else
+      {:error, :unavailable}
+    end
+  end
+
+  defp validate_optional_stage(nil), do: {:ok, nil}
+
+  defp validate_optional_stage(stage) do
+    if valid_text?(stage), do: {:ok, stage}, else: {:error, :unavailable}
+  end
+
+  defp parse_entry_epoch(nil), do: {:ok, nil}
+
+  defp parse_entry_epoch(value) when is_binary(value) do
+    if Regex.match?(~r/\A(0|[1-9][0-9]{0,18})\z/, value) do
+      case Integer.parse(value) do
+        {epoch, ""} when epoch >= 0 and epoch <= @max_bigint -> {:ok, epoch}
+        _ -> {:error, :unavailable}
+      end
+    else
+      {:error, :unavailable}
+    end
+  end
+
+  defp parse_entry_epoch(_value), do: {:error, :unavailable}
+
+  defp validate_visits(visits) when is_list(visits) do
+    visits
+    |> Enum.reduce_while({:ok, []}, fn visit, {:ok, acc} ->
+      case to_visit(visit) do
+        {:ok, normalized} -> {:cont, {:ok, [normalized | acc]}}
+        :error -> {:halt, {:error, :unavailable}}
+      end
+    end)
+    |> case do
+      {:ok, acc} -> {:ok, Enum.reverse(acc)}
+      error -> error
+    end
+  end
+
+  defp validate_visits(_visits), do: {:error, :unavailable}
+
+  defp to_visit(%{"seq" => seq, "stage" => stage} = visit) do
+    if map_size(visit) == 2 and is_integer(seq) and seq >= 0 and seq <= @max_bigint and
+         valid_text?(stage) do
+      {:ok, %{seq: seq, stage: stage}}
+    else
+      :error
+    end
+  end
+
+  defp to_visit(_visit), do: :error
+
+  defp select_definition(kernel_definition, _durable_snapshot)
+       when is_map(kernel_definition),
+       do: {:ok, kernel_definition}
+
+  defp select_definition(nil, durable_snapshot) when is_map(durable_snapshot),
+    do: {:ok, durable_snapshot}
+
+  defp select_definition(nil, nil), do: {:ok, nil}
+  defp select_definition(_kernel_definition, _durable_snapshot), do: {:error, :unavailable}
 
   defp last_cursor(visible) do
     case List.last(visible) do

@@ -1,7 +1,7 @@
 # Seeds real executor runs into a fresh disposable PostgreSQL 16 schema and
 # creates a SELECT-only, non-owner reader role. Never prints payloads or
 # credentials, and never drops the schema.
-alias FlowkitExec.{Engine, Registry, Runtime}
+alias FlowkitExec.{Engine, Recovery, Registry, Runtime}
 alias FlowkitLang.Fixtures
 alias FlowkitStore.RunKey
 
@@ -60,6 +60,19 @@ handlers = %{
   "publish.v1" => fn call ->
     :ets.insert(publications, {make_ref(), call.input})
     {:ok, %{"published" => call.input["prepared"]}}
+  end,
+  "kernel.system_step" => fn %{ref: ref} -> {:ok, "system:" <> ref} end,
+  "kernel.resolve_context" => fn %{command: command} ->
+    {:ok,
+     %{
+       "actor" => %{
+         "id" => command["actorId"] || "author-1",
+         "organizationId" => nil,
+         "roles" => ["author", "reviewer"]
+       },
+       "facts" => %{},
+       "priorResult" => nil
+     }}
   end
 }
 
@@ -134,6 +147,48 @@ true = waiting_second["status"] == "Waiting"
 
 true = waiting_private["status"] == "Waiting"
 
+# Alpha kernel-review: a pinned kernel run advanced draft -> review by one
+# real command transition.
+kernel_definition = %{
+  "id" => "kernel-review",
+  "version" => 1,
+  "roles" => ["author", "reviewer"],
+  "initialStage" => "draft",
+  "stages" => %{
+    "draft" => %{
+      "pendingRole" => "author",
+      "actions" => %{
+        "submit" => %{"kind" => "human", "to" => "review"},
+        "revise" => %{"kind" => "human", "to" => "draft"}
+      }
+    },
+    "review" => %{
+      "pendingRole" => "reviewer",
+      "actions" => %{
+        "approve" => %{"kind" => "human", "to" => "done"},
+        "return" => %{"kind" => "human", "to" => "draft"}
+      }
+    },
+    "done" => %{"final" => true}
+  }
+}
+
+{:ok, _kernel_started} =
+  Recovery.start_kernel(runtime, kernel_definition, "kernel-review", %{"id" => "doc-1"}, "alpha")
+
+{:ok, kernel_run} =
+  Recovery.update_kernel(
+    runtime,
+    "alpha",
+    "kernel-review",
+    "op-1",
+    "human",
+    %{"action" => "submit", "actorId" => "author-1"}
+  )
+
+true = kernel_run["status"] == "Waiting"
+true = kernel_run["stage"] == "review"
+
 true = length(:ets.tab2list(publications)) == 1
 
 %{rows: [[tie_timestamp]]} =
@@ -187,6 +242,36 @@ FlowkitStore.Repo.query!("GRANT USAGE ON SCHEMA inspector_gate TO #{reader_role}
 
 FlowkitStore.Repo.query!(
   "GRANT SELECT (namespace, run_id, status, revision, updated_at) ON inspector_gate.runs TO #{reader_role}",
+  []
+)
+
+FlowkitStore.Repo.query!(
+  """
+  CREATE OR REPLACE VIEW inspector_gate.run_definitions AS
+  SELECT namespace, run_id,
+    COALESCE(snapshot #>> '{pin,workflowId}', snapshot #>> '{pin,workflow_id}') AS workflow_id,
+    COALESCE(snapshot #>> '{pin,definitionId}', snapshot #>> '{pin,definition_id}') AS definition_id,
+    snapshot #>> '{pin,version}'       AS version,
+    snapshot #>> '{pin,definition_hash}' AS definition_hash,
+    snapshot ->> 'stage'               AS stage,
+    snapshot #>> '{projections,kernelState,entryEpoch}' AS entry_epoch,
+    snapshot #> '{kernel_definition}'  AS kernel_definition,
+    snapshot #> '{pin,snapshot}'       AS durable_snapshot,
+    COALESCE((SELECT jsonb_agg(jsonb_build_object('seq', e->'sequence', 'stage', e->'nextState'->>'stage') ORDER BY (e->>'sequence')::bigint)
+      FROM jsonb_array_elements(COALESCE(snapshot #> '{projections,kernelState,events}', '[]'::jsonb)) e
+      WHERE e->>'t' = 'transition'), '[]'::jsonb) AS stage_visits
+  FROM inspector_gate.runs
+  """,
+  []
+)
+
+FlowkitStore.Repo.query!(
+  "REVOKE ALL ON inspector_gate.run_definitions FROM PUBLIC",
+  []
+)
+
+FlowkitStore.Repo.query!(
+  "GRANT SELECT ON inspector_gate.run_definitions TO #{reader_role}",
   []
 )
 

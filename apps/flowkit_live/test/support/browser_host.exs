@@ -35,6 +35,7 @@ defmodule FlowkitLive.BrowserHost do
     Application.put_env(:flowkit_live, :policy, &FlowkitLive.TestPolicy.authorize/1)
     Application.put_env(:flowkit_live, :reader, db)
     Application.put_env(:flowkit_live, :read_observer, &FlowkitLive.TestPolicy.record_read/0)
+    Application.put_env(:flowkit_live, :definitions, &FlowkitLive.TestHost.definitions/0)
 
     {:ok, _endpoint} = FlowkitLive.TestEndpoint.start_link()
 

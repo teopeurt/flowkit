@@ -9,6 +9,7 @@ defmodule FlowkitLive.Router do
   defmacro flowkit_live(path) do
     quote do
       live unquote(path), FlowkitLive.Inspector, :index
+      live unquote(path) <> "/definitions", FlowkitLive.Inspector, :definitions
     end
   end
 end

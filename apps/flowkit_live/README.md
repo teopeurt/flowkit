@@ -1,12 +1,14 @@
-# FlowKit Live Inspector (LV1–LV2 gate)
+# FlowKit Live Inspector
 
 `flowkit_live` is an optional, read-only Phoenix LiveView mount that summarizes
-executor runs from PostgreSQL. It does not change FlowKit evaluation,
-execution, persistence formats, gRPC, or any sibling application.
+executor runs and projects FlowKit definitions from PostgreSQL. It does not
+change FlowKit evaluation, execution, persistence formats, gRPC, or any sibling
+application.
 
-This slice authorizes only the LV1–LV2 gate: an authenticated optional mount
-and bounded, tenant-scoped run summaries. Definitions, graphs, traces,
-diagnostics, live follow and distribution remain subsequent milestones.
+This slice covers the LV1–LV4 gates: an authenticated optional mount, bounded,
+tenant-scoped run summaries, and read-only definition pages plus pinned run
+overlays. Graph execution timelines, traces, diagnostics, live follow and
+distribution remain subsequent milestones.
 
 ## Host integration
 
@@ -47,6 +49,114 @@ linked safe detail (the same surface also works at any other mount path such as
 show a neutral unavailable message, never success or cached payloads. No raw
 snapshot, payload, error text, lease token, credential or arbitrary JSON
 inspector is exposed.
+
+## Definition views (LV3–LV4)
+
+`flowkit_live/1` now mounts two LiveView routes: the run surface at the
+configured base path and definitions at `base <> "/definitions"`. The
+definitions route derives its base path by stripping the trailing
+`/definitions` after the existing safe local-path checks, so nested mounts such
+as `/ops/inspector/definitions` keep all back links, catalogue links and run
+links under `/ops/inspector`. Definition keys and run identifiers are
+`URI.encode_www_form/1`-encoded in links.
+
+Routes (all relative to the host mount base):
+
+- `GET {base}/definitions` — authorized catalogue list; shows key, label,
+  definition id, version and format. Requires an authorized scope; performs no
+  run-data read. An unset or empty catalogue renders a neutral empty message.
+- `GET {base}/definitions?id=<key>` — pre-run definition detail rendering both
+  projections: a statechart outline and a workflow outline. Unknown keys and
+  invalid `view` values render a neutral "Definition not available" message
+  without crashing.
+- `GET {base}?run=<run_id>` — existing run summary/detail, unchanged.
+- `GET {base}?run=<run_id>&view=statechart|workflow` — run overlay built only
+  from the run's pinned definition (`kernel_definition` or `pin.snapshot` via
+  `FlowkitLive.Reader.definition/3`), never from the catalogue. It displays
+  pinned `definition_id`, `workflow_id`, `version`, `definition_hash`, current
+  `stage`, `entry_epoch`, recorded stage visits as `seq: stage`, and highlights
+  the current stage with `aria-current="step"` / `data-current="true"` and
+  visited stages with `data-visited="true"`. A newer catalogue entry with the
+  same key never changes the overlay.
+
+The host supplies definitions as trusted server configuration:
+
+```elixir
+config :flowkit_live, :definitions, fn ->
+  [
+    %{key: "review-flow", label: "Review flow", definition: definition_map}
+  ]
+end
+```
+
+`:definitions` must be a zero-arity function returning a list of
+`%{key: binary, label: binary, definition: map}` entries. Unset, non-function,
+raised/thrown sources and malformed entries fail closed to an empty catalogue.
+`FlowkitLive.Definitions.catalogue/0`, `fetch/1`, `statechart/1` and
+`workflow/1` project only allowlisted structural fields; inputs, templates,
+secrets and notification bodies never enter the UI models. Unsupported formats
+(for example durable definitions on the statechart view) render a neutral
+"not available for this definition format" message.
+
+### View SQL and grants
+
+The disposable fixture adds a read view owned by the setup identity and grants
+SELECT only to `inspector_reader`:
+
+```sql
+CREATE OR REPLACE VIEW inspector_gate.run_definitions AS
+SELECT namespace, run_id,
+  COALESCE(snapshot #>> '{pin,workflowId}', snapshot #>> '{pin,workflow_id}') AS workflow_id,
+  COALESCE(snapshot #>> '{pin,definitionId}', snapshot #>> '{pin,definition_id}') AS definition_id,
+  snapshot #>> '{pin,version}'         AS version,
+  snapshot #>> '{pin,definition_hash}' AS definition_hash,
+  snapshot ->> 'stage'                 AS stage,
+  snapshot #>> '{projections,kernelState,entryEpoch}' AS entry_epoch,
+  snapshot #> '{kernel_definition}'    AS kernel_definition,
+  snapshot #> '{pin,snapshot}'         AS durable_snapshot,
+  COALESCE((SELECT jsonb_agg(jsonb_build_object(
+      'seq', e->'sequence', 'stage', e->'nextState'->>'stage')
+      ORDER BY (e->>'sequence')::bigint)
+    FROM jsonb_array_elements(
+      COALESCE(snapshot #> '{projections,kernelState,events}', '[]'::jsonb)) e
+    WHERE e->>'t' = 'transition'), '[]'::jsonb) AS stage_visits
+FROM inspector_gate.runs;
+
+REVOKE ALL ON inspector_gate.run_definitions FROM PUBLIC;
+GRANT SELECT ON inspector_gate.run_definitions TO inspector_reader;
+```
+
+The persisted pin uses camelCase wire keys (`pin.workflowId`,
+`pin.definitionId`), hence the `COALESCE` compatibility fallbacks in the view.
+The reader role keeps column SELECT on `inspector_gate.runs` and gains no
+direct access to `snapshot` or `kernel_definition` as base columns;
+`FlowkitLive.Reader.definition/3` binds namespace/run id as parameters and
+validates every returned field.
+
+### What is shown and hidden
+
+- Statechart: stages with Initial/Final badges, entry steps (`kind: ref
+  (gate: human)`), transitions (`action → target` or `↺ self`), kind, status,
+  policy, pending role, guards, tracks, SLA (`after`, escalation action and
+  notify), global actions, tracks, plus a simple inline SVG diagram.
+- Workflow: ordered steps per stage, including entry kinds `system`/`rule`/`ai`
+  and the orchestrate placeholder `tasks: dynamic`, per-action steps, and
+  durable operations (`activity`, `waitForEvent`, `sleep`, `sleepUntil`) with
+  explicit `unknown operation` placeholders. Missing/unknown operations are
+  never expanded or invented.
+- Run overlay: pinned identity/hash/version, stage, entry epoch, recorded
+  transition visits and current/visited stage marks.
+- Hidden: raw `snapshot`, `input`, `inputTemplate`, `secret`, notification
+  bodies/templates, payloads, step results, errors, lease tokens, credentials,
+  task/operation payloads and arbitrary JSON. Canary checks cover existing
+  private fields plus canaries planted in definition inputs, secrets and
+  notification bodies; they must be absent from HTML, refresh diffs and logs.
+
+Rollback for these views is removing the extra `flowkit_live/1` definitions
+route (or restoring the previous macro), deleting the fixture view/inspector
+role with the disposable schema, and shutting down the host-owned reader
+connection. No executor state, migrations or store rows are written by the
+definition pages or overlay.
 
 ## Proven dependency versions
 
@@ -191,14 +301,14 @@ writes are involved.
 
 Remaining visibility gaps for this gate:
 
-- Only run summary fields (`id`, `status`, `revision`, `updated_at`) are
-  visible. Snapshots, inputs/outputs, errors, leases, tasks, branches, joins,
-  operations, definitions/statecharts and traces stay hidden.
+- Only run summary fields (`id`, `status`, `revision`, `updated_at`) plus the
+  allowlisted definition projections described above are visible. Snapshots,
+  inputs/outputs, errors, leases, tasks, branches, joins and operation payloads
+  stay hidden.
 - The list is bounded to the first 50 rows; cursor UI/paging is not yet
   exposed.
 - Host authentication, production schema selection and TLS deployment remain
   host-owned and out of scope for the fixed disposable fixture.
-- LV3–LV9 (definition/statechart browser, workflow graph, run explorer,
-  trace, diagnostics, live follow, distribution) are not delivered by this
-  gate.
+- Run explorer, trace, diagnostics, live follow, distribution and other
+  later milestones are not delivered by these gates.
 - Browser evidence was recorded only with disposable synthetic fixture data.

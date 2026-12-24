@@ -31,8 +31,13 @@ defmodule FlowkitLive.ReaderTest do
     assert :not_found = Reader.detail(db, "alpha", "private")
     assert {:ok, [a], cursor} = Reader.page(db, "alpha", nil, nil, 1)
     assert is_tuple(cursor)
-    assert {:ok, [b], nil} = Reader.page(db, "alpha", nil, cursor, 1)
-    assert MapSet.new([a.id, b.id]) == MapSet.new(["approval-demo", "second"])
+    assert {:ok, [b], cursor2} = Reader.page(db, "alpha", nil, cursor, 1)
+    assert is_tuple(cursor2)
+    assert {:ok, [c], nil} = Reader.page(db, "alpha", nil, cursor2, 1)
+
+    assert MapSet.new([a.id, b.id, c.id]) ==
+             MapSet.new(["approval-demo", "second", "kernel-review"])
+
     assert {:ok, [^row], nil} = Reader.page(db, "alpha", "Completed", nil, 10)
     assert {:error, :invalid} = Reader.page(db, "alpha", nil, nil, 51)
   end
@@ -66,7 +71,7 @@ defmodule FlowkitLive.ReaderTest do
     assert {:ok, alpha_rows, nil} = Reader.page(db, "alpha", nil, nil, 50)
 
     assert MapSet.new(Enum.map(alpha_rows, & &1.id)) ==
-             MapSet.new(["approval-demo", "second"])
+             MapSet.new(["approval-demo", "second", "kernel-review"])
 
     assert {:ok, beta_rows, nil} = Reader.page(db, "beta", "Waiting", nil, 50)
 
@@ -80,14 +85,19 @@ defmodule FlowkitLive.ReaderTest do
     assert {updated_at, "second"} = cursor
     assert updated_at == first.updated_at
 
-    assert {:ok, [second], nil} = Reader.page(db, "alpha", nil, cursor, 1)
-    assert second.id == "approval-demo"
+    assert {:ok, [second], cursor2} = Reader.page(db, "alpha", nil, cursor, 1)
+    assert second.id == "kernel-review"
     assert second.updated_at == first.updated_at
+    assert cursor2 == {updated_at, "kernel-review"}
 
-    assert {:ok, [second_row], nil} =
+    assert {:ok, [third], nil} = Reader.page(db, "alpha", nil, cursor2, 1)
+    assert third.id == "approval-demo"
+
+    assert {:ok, [second_row, third_row], nil} =
              Reader.page(db, "alpha", nil, {updated_at, "second"}, 10)
 
-    assert second_row.id == "approval-demo"
+    assert second_row.id == "kernel-review"
+    assert third_row.id == "approval-demo"
 
     assert {:ok, [], nil} =
              Reader.page(db, "alpha", nil, {updated_at, "approval-demo"}, 10)
@@ -99,7 +109,8 @@ defmodule FlowkitLive.ReaderTest do
     assert {:ok, [%{id: "approval-demo", status: "Completed"}], nil} =
              Reader.page(db, "alpha", "Completed", nil, 10)
 
-    assert {:ok, [%{id: "second", status: "Waiting"}], nil} =
+    assert {:ok, [%{id: "second", status: "Waiting"}, %{id: "kernel-review", status: "Waiting"}],
+            nil} =
              Reader.page(db, "alpha", "Waiting", nil, 50)
 
     assert :not_found = Reader.detail(db, "alpha", "missing")
@@ -151,7 +162,7 @@ defmodule FlowkitLive.ReaderTest do
     assert max == overflow - 1
     assert {:ok, [], nil} = Reader.page(db, "alpha", nil, {0, "approval-demo"}, 10)
     assert {:error, :invalid} = Reader.page(db, "alpha", nil, {-1, "approval-demo"}, 10)
-    assert {:ok, [_, _], nil} = Reader.page(db, "alpha", nil, {max, "zzzz"}, 10)
+    assert {:ok, [_, _, _], nil} = Reader.page(db, "alpha", nil, {max, "zzzz"}, 10)
 
     assert {:error, :invalid} =
              Reader.page(db, "alpha", nil, {overflow, "approval-demo"}, 10)
