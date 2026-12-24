@@ -34,6 +34,14 @@ service Executor {
   // Server-streams the run's history entries and revision snapshots, ending
   // with a terminal event once the run reaches a terminal status.
   rpc StreamEvents(StreamEventsRequest) returns (stream RunEvent);
+
+  // Starts a full-FlowDefinition kernel run (Runtime.start_kernel):
+  // definition_json carries the full FlowDefinition, input_json the subject.
+  rpc StartKernel(StartRunRequest) returns (StartRunResponse); // full FlowDefinition, input_json = subject
+
+  // Performs one kernel work unit (Work): claim/attempt/complete one branch
+  // task when one is runnable, otherwise pump the run (Recovery.pump_in).
+  rpc Work(WorkRequest) returns (WorkResponse);
 }
 
 message StartRunRequest {
@@ -131,4 +139,19 @@ message RunEvent {
   string history_json = 3;
   // The current run snapshot as JSON (revision and terminal events).
   string run_json = 4;
+}
+
+message WorkRequest {
+  string namespace = 1;
+  string run_id = 2;
+  // The worker identity recorded on the claimed branch task.
+  string worker = 3;
+}
+
+message WorkResponse {
+  // The latest canonical run snapshot as JSON, re-read from the store.
+  string run_json = 1;
+  // Whether state changed (a pump committed a step) or a branch task was
+  // executed by this work unit.
+  bool worked = 2;
 }

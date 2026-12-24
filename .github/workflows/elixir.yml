@@ -38,7 +38,7 @@ env:
   MIX_ENV: test
   LANG: en_US.UTF-8
   LC_ALL: en_US.UTF-8
-  FLOWKIT_TEST_POSTGRES_URL: postgresql://postgres@postgres:5432/postgres
+  FLOWKIT_TEST_POSTGRES_URL: postgresql://postgres@127.0.0.1:5432/postgres
   # TLS fixtures for the E17 transport-policy gate (provisioned in the Test
   # step: certs generated under /tmp/flowkit-ci-tls, TLS endpoint on 5433).
   FLOWKIT_TEST_POSTGRES_TLS_URL: postgresql://postgres@localhost:5433/postgres
@@ -87,7 +87,7 @@ jobs:
       - name: Restore Dialyzer PLTs
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.cache/flowkit-dialyzer
+          path: apps/*/_build/test/*.plt
           key:
             dialyzer-${{ runner.os }}-1.18.3-27.3-${{ hashFiles('apps/*/mix.lock') }}
 
@@ -110,8 +110,6 @@ jobs:
           exit "$status"
 
       - name: Dialyzer
-        env:
-          DIALYZER_DIR: ~/.cache/flowkit-dialyzer
         run: |
           status=0
           for app in apps/*/; do

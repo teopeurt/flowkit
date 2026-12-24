@@ -174,6 +174,31 @@ defmodule FlowkitExecutor.RunEvent do
   field(:run_json, 4, type: :string, json_name: "runJson")
 end
 
+defmodule FlowkitExecutor.WorkRequest do
+  @moduledoc false
+
+  use Protobuf,
+    full_name: "flowkit_executor.WorkRequest",
+    protoc_gen_elixir_version: "0.17.1",
+    syntax: :proto3
+
+  field(:namespace, 1, type: :string)
+  field(:run_id, 2, type: :string, json_name: "runId")
+  field(:worker, 3, type: :string)
+end
+
+defmodule FlowkitExecutor.WorkResponse do
+  @moduledoc false
+
+  use Protobuf,
+    full_name: "flowkit_executor.WorkResponse",
+    protoc_gen_elixir_version: "0.17.1",
+    syntax: :proto3
+
+  field(:run_json, 1, type: :string, json_name: "runJson")
+  field(:worked, 2, type: :bool)
+end
+
 defmodule FlowkitExecutor.Executor.Service do
   @moduledoc false
 
@@ -192,6 +217,10 @@ defmodule FlowkitExecutor.Executor.Service do
   rpc(:Status, FlowkitExecutor.StatusRequest, FlowkitExecutor.StatusResponse)
 
   rpc(:StreamEvents, FlowkitExecutor.StreamEventsRequest, stream(FlowkitExecutor.RunEvent))
+
+  rpc(:StartKernel, FlowkitExecutor.StartRunRequest, FlowkitExecutor.StartRunResponse)
+
+  rpc(:Work, FlowkitExecutor.WorkRequest, FlowkitExecutor.WorkResponse)
 end
 
 defmodule FlowkitExecutor.Executor.Stub do

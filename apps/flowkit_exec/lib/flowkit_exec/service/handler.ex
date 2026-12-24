@@ -2,8 +2,8 @@ defmodule FlowkitExec.Service.Handler do
   @moduledoc """
   The bounded contract handlers behind the `FlowkitExecutor.Executor` gRPC
   surface. Every handler calls only the existing FlowkitExec
-  `Runtime`/`Engine`/`Cancellation` APIs and the store's read paths — no
-  execution semantics are implemented here (E18 invariant).
+  `Runtime`/`Engine`/`Cancellation`/`Branch`/`Recovery` APIs and the store's
+  read paths — no execution semantics are implemented here (E18 invariant).
 
   Streaming is transport, not semantics: `stream/7` re-reads the run from the
   store on every step (PostgreSQL is the only source of run state), emits
@@ -12,7 +12,7 @@ defmodule FlowkitExec.Service.Handler do
   `timeout_ms` (the service configuration clamps the caller's request).
   """
 
-  alias FlowkitExec.{Cancellation, Engine, Runtime}
+  alias FlowkitExec.{ActivityError, Branch, Cancellation, Engine, Recovery, Runtime}
   alias FlowkitStore.{Error, RunKey}
 
   alias FlowkitExecutor.{
@@ -22,7 +22,8 @@ defmodule FlowkitExec.Service.Handler do
     SignalResponse,
     StartRunResponse,
     StatusResponse,
-    TickResponse
+    TickResponse,
+    WorkResponse
   }
 
   @terminal_statuses ["Completed", "Failed", "Cancelled", "Terminated"]
@@ -40,6 +41,110 @@ defmodule FlowkitExec.Service.Handler do
     |> put_run(fn ->
       Runtime.start(runtime, definition, request.run_id, input, request.namespace)
     end)
+  end
+
+  @doc """
+  Runtime.start_kernel over a per-run runtime (StartKernel): the request
+  reuses the StartRun shapes — `definition_json` carries the full
+  FlowDefinition and `input_json` the subject — and the runtime is built by
+  the service's `runtime_factory` when configured (the static runtime
+  otherwise).
+  """
+  def start_kernel(stream, request) do
+    definition = decode_json!(request.definition_json)
+    subject = decode_json!(request.input_json)
+    runtime = runtime_for(stream, request.namespace, request.run_id, subject)
+
+    %StartRunResponse{}
+    |> put_run(fn ->
+      Runtime.start_kernel(runtime, definition, request.run_id, subject, request.namespace)
+    end)
+  end
+
+  @doc """
+  One kernel work unit (Work): claim/attempt/complete one branch task when one
+  is runnable, otherwise pump the run (`Recovery.pump_in`) so the join and the
+  interpreter advance. Returns the latest canonical run JSON and `worked`
+  (state changed or a branch task was executed). Only served for kernel runs.
+  """
+  def work(stream, request) do
+    base = runtime!(stream)
+    namespace = request.namespace
+    run_id = request.run_id
+    worker = request.worker
+
+    with {:ok, before} <- read_run(base, namespace, run_id),
+         :ok <- ensure_kernel_run(before) do
+      work_step(
+        stream,
+        runtime_for(stream, namespace, run_id, before["input"] || %{}),
+        base,
+        namespace,
+        run_id,
+        worker,
+        before
+      )
+    else
+      {:error, error} -> raise_rpc(error)
+    end
+  end
+
+  defp work_step(stream, runtime, base, namespace, run_id, worker, before) do
+    case Branch.claim(runtime, namespace, run_id, worker) do
+      {:ok, nil} ->
+        put_work(stream, fn ->
+          with {:ok, after_run} <- Recovery.pump_in(runtime, namespace, run_id) do
+            %WorkResponse{
+              run_json: canonical!(after_run),
+              worked: after_run["revision"] != before["revision"]
+            }
+          end
+        end)
+
+      {:ok, task} ->
+        with {:ok, current} <- read_run(base, namespace, run_id),
+             {:ok, outcome} <- Branch.attempt_outcome(runtime, task, current),
+             outcome <- normalize_branch_outcome(outcome),
+             {:ok, %{run: committed}} <- Branch.complete(runtime, task, outcome) do
+          %WorkResponse{run_json: canonical!(committed), worked: true}
+        else
+          {:error, error} -> raise_rpc(error)
+        end
+
+      {:error, error} ->
+        raise_rpc(error)
+    end
+  end
+
+  # A bare `{:error, message}` handler result becomes the typed ActivityError
+  # the branch outcome commit needs; existing ActivityError values pass
+  # through unchanged (the durable driver's adapter, lifted to the service).
+  defp normalize_branch_outcome({:error, message}) when is_binary(message),
+    do: {:error, ActivityError.failed(message)}
+
+  defp normalize_branch_outcome(outcome), do: outcome
+
+  # Work only ever advances a full-FlowDefinition kernel run: a portable run
+  # (StartRun) has no branch plan and no kernel pump, so the request fails
+  # typed instead of silently re-pumping an interpreted run.
+  defp ensure_kernel_run(run) do
+    if Recovery.kernel_run?(run),
+      do: :ok,
+      else:
+        {:error,
+         Error.capability(
+           "kernel-work",
+           "run.kind",
+           "Work is only served for kernel runs started through StartKernel."
+         )}
+  end
+
+  # Raise-only: the caller's `with`/closure hands every error back here.
+  defp put_work(_stream, fun) do
+    case fun.() do
+      %WorkResponse{} = response -> response
+      {:error, error} -> raise_rpc(error)
+    end
   end
 
   @doc "Engine.signal (Signal)."
@@ -307,6 +412,22 @@ defmodule FlowkitExec.Service.Handler do
 
   defp runtime!(stream) do
     config!(stream).runtime
+  end
+
+  # Kernel runs are served through the service's optional `runtime_factory` —
+  # a 1-arity function of `%{namespace, run_id, subject}` — so a co-located
+  # host can bind per-run handler closures to the run's context. Every other
+  # (and every fallback) path uses the static runtime.
+  defp runtime_for(stream, namespace, run_id, subject) do
+    config = config!(stream)
+
+    case config.runtime_factory do
+      factory when is_function(factory, 1) ->
+        factory.(%{namespace: namespace, run_id: run_id, subject: subject})
+
+      _factory ->
+        config.runtime
+    end
   end
 
   defp config!(stream) do

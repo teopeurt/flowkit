@@ -339,7 +339,7 @@ defmodule FlowkitExec.DurableKernelDriver do
   # trust list, cross-organization actor, `inspect` system step's object output
   # and the scenario's `failTasks` subagent failures.
 
-  defp kernel_registry(vector, scenario, calls) do
+  def kernel_registry(vector, scenario, calls) do
     registries = scenario["registries"] || %{}
     config = scenario["orchestrationConfig"] || %{"plan" => []}
     prior_results = prior_results(scenario)
