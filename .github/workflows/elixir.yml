@@ -38,7 +38,7 @@ env:
   MIX_ENV: test
   LANG: en_US.UTF-8
   LC_ALL: en_US.UTF-8
-  FLOWKIT_TEST_POSTGRES_URL: postgresql://postgres@postgres:5432/postgres
+  FLOWKIT_TEST_POSTGRES_URL: postgresql://postgres@127.0.0.1:5432/postgres
   # TLS fixtures for the E17 transport-policy gate (provisioned in the Test
   # step: certs generated under /tmp/flowkit-ci-tls, TLS endpoint on 5433).
   FLOWKIT_TEST_POSTGRES_TLS_URL: postgresql://postgres@localhost:5433/postgres
