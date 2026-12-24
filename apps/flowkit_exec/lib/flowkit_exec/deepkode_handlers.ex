@@ -12,9 +12,17 @@ defmodule FlowkitExec.DeepkodeHandlers do
   never invents a gate action.
   """
 
-  alias FlowkitExec.{Registry, RemoteActivity}
+  alias FlowkitExec.{ActivityError, Registry, RemoteActivity}
 
   @version "deepkode-v1"
+  @max_attempts 5
+
+  @retry %{
+    "maxAttempts" => @max_attempts,
+    "backoffMs" => 2_000,
+    "multiplier" => 2.0,
+    "maxBackoffMs" => 10_000
+  }
 
   @doc "The registry version pinned on every claim and completion."
   def version, do: @version
@@ -23,26 +31,34 @@ defmodule FlowkitExec.DeepkodeHandlers do
   Binds the Deepkode handlers to `context` (the wire run context:
   `%{"namespace" => ..., "runId" => ..., "subject" => ...}`), forwarding
   every invocation to Deepkode's activity server on `socket` with the shared
-  `token`, bounded by `timeout_ms`.
+  `token`, bounded by `timeout_ms`. The four non-branch kernel activities retry
+  a retryable `ActivityError` under the engineering registration's retry policy
+  (the `:sleep` option overrides the backoff wait for tests).
   """
-  def registry(context, socket, token, timeout_ms) do
+  def registry(context, socket, token, timeout_ms, opts \\ []) do
+    sleep = Keyword.get(opts, :sleep, &Process.sleep/1)
+
     forward = fn handler, input ->
       RemoteActivity.call(socket, token, context, handler, input, timeout_ms)
+    end
+
+    retrying = fn handler, input ->
+      retry_retryable(fn -> forward.(handler, input) end, sleep, 1)
     end
 
     subject = context["subject"] || %{}
 
     handlers = %{
-      "kernel.system_step" => fn input -> forward.("kernel.system_step", input) end,
-      "kernel.ai_step" => fn input -> forward.("kernel.ai_step", input) end,
-      "kernel.plan" => fn input -> forward.("kernel.plan", input) end,
+      "kernel.system_step" => fn input -> retrying.("kernel.system_step", input) end,
+      "kernel.ai_step" => fn input -> retrying.("kernel.ai_step", input) end,
+      "kernel.plan" => fn input -> retrying.("kernel.plan", input) end,
       # The branch worker adapter (E13): the durable branch engine dispatches
       # each planned task with `%{external_activity_id: ..., input: task_input}`
       # — the wrapper unwraps to the task-activity input the Deepkode activity
       # contract expects (taskId/agent/entryEpoch/stepIndex plus the planned
       # task input).
       "kernel.branch_task" => fn %{input: input} -> forward.("kernel.branch_task", input) end,
-      "kernel.synthesize" => fn input -> forward.("kernel.synthesize", input) end,
+      "kernel.synthesize" => fn input -> retrying.("kernel.synthesize", input) end,
       # The `engineering` orchestration registration (Spec §4): bounded agents
       # and task/concurrency limits. Local mode serializes file-writing branch
       # tasks at one in flight (Spec §8).
@@ -52,12 +68,8 @@ defmodule FlowkitExec.DeepkodeHandlers do
         "maxConcurrency" => if(subject["localMode"] == true, do: 1, else: 2),
         "failFast" => false,
         "maxOutputBytes" => 65_536,
-        "retry" => %{
-          "maxAttempts" => 5,
-          "backoffMs" => 2_000,
-          "multiplier" => 2.0,
-          "maxBackoffMs" => 10_000
-        }
+        "timeoutMs" => timeout_ms,
+        "retry" => @retry
       },
       "kernel.rule:routeTriage" => rule("routeTriage", ["proceed", "reject"], forward),
       "kernel.rule:routeAssess" => rule("routeAssess", ["proceed", "revise", "block"], forward),
@@ -80,6 +92,28 @@ defmodule FlowkitExec.DeepkodeHandlers do
         end
       end
     }
+  end
+
+  # Retry a retryable activity error under the engineering registration's retry
+  # policy. A `{:error, message}` return is a non-retryable final outcome, and
+  # the terminal error is returned unchanged after the attempt budget.
+  # Because nothing is committed before the step succeeds, a crash mid-retry
+  # re-runs the step from the durable snapshot.
+  defp retry_retryable(fun, sleep, attempt) do
+    case fun.() do
+      {:error, %ActivityError{retryable: true}} when attempt < @max_attempts ->
+        sleep.(retry_delay(@retry, attempt))
+        retry_retryable(fun, sleep, attempt + 1)
+
+      other ->
+        other
+    end
+  end
+
+  defp retry_delay(retry, attempt) do
+    multiplier = retry["multiplier"] || 2.0
+    truncated = trunc(retry["backoffMs"] * :math.pow(multiplier, max(attempt - 1, 0)))
+    min(truncated, retry["maxBackoffMs"])
   end
 
   # The interpreter's rule context embeds the decoded

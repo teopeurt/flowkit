@@ -857,6 +857,7 @@ defmodule FlowkitExec.Recovery do
       # resolves the same operation key). Parity fixtures carry none and keep
       # the one-attempt default.
       retry: registration_retry(job.registration),
+      timeout_ms: registration_timeout_ms(job.registration),
       input_builder: fn task_id, _position ->
         task = Map.fetch!(tasks, task_id)
 
@@ -888,6 +889,15 @@ defmodule FlowkitExec.Recovery do
   end
 
   defp registration_retry(_registration), do: nil
+
+  defp registration_timeout_ms(registration) when is_map(registration) do
+    case registration["timeoutMs"] || registration[:timeoutMs] do
+      timeout_ms when is_integer(timeout_ms) and timeout_ms > 0 -> timeout_ms
+      _other -> nil
+    end
+  end
+
+  defp registration_timeout_ms(_registration), do: nil
 
   # The join decision on a settled plan, then the interpreter continues on the
   # committed snapshot: the join feeding may synthesize (with a gate command)

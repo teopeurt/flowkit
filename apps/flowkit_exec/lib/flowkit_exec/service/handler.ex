@@ -12,8 +12,10 @@ defmodule FlowkitExec.Service.Handler do
   `timeout_ms` (the service configuration clamps the caller's request).
   """
 
-  alias FlowkitExec.{ActivityError, Branch, Cancellation, Engine, Recovery, Runtime}
+  alias FlowkitExec.{ActivityError, Branch, Cancellation, Engine, Heartbeat, Recovery, Runtime}
   alias FlowkitStore.{Error, RunKey}
+
+  require Logger
 
   alias FlowkitExecutor.{
     CancelResponse,
@@ -102,13 +104,29 @@ defmodule FlowkitExec.Service.Handler do
         end)
 
       {:ok, task} ->
-        with {:ok, current} <- read_run(base, namespace, run_id),
-             {:ok, outcome} <- Branch.attempt_outcome(runtime, task, current),
-             outcome <- normalize_branch_outcome(outcome),
-             {:ok, %{run: committed}} <- Branch.complete(runtime, task, outcome) do
-          %WorkResponse{run_json: canonical!(committed), worked: true}
-        else
-          {:error, error} -> raise_rpc(error)
+        heartbeat = start_heartbeat(runtime, task)
+
+        try do
+          with {:ok, current} <- read_run(base, namespace, run_id),
+               {:ok, outcome} <- Branch.attempt_outcome(runtime, task, current) do
+            Heartbeat.stop(heartbeat)
+            outcome = normalize_branch_outcome(outcome)
+
+            case Branch.complete(runtime, task, outcome) do
+              {:ok, %{run: committed}} ->
+                %WorkResponse{run_json: canonical!(committed), worked: true}
+
+              {:error, error} ->
+                raise_rpc(error)
+            end
+          else
+            {:error, error} -> raise_rpc(error)
+          end
+        after
+          # A completed, aborted or crashed attempt never leaves an orphan
+          # renewal: the heartbeat is already stopped before the outcome
+          # commit, and this guarantees it on every raise/exit path.
+          Heartbeat.stop(heartbeat)
         end
 
       {:error, error} ->
@@ -184,10 +202,17 @@ defmodule FlowkitExec.Service.Handler do
 
   @doc "Engine.tick (Tick)."
   def tick(stream, request) do
-    runtime = runtime!(stream)
+    base = runtime!(stream)
+    namespace = request.namespace
+    run_id = request.run_id
 
     %TickResponse{}
-    |> put_run(fn -> Engine.tick(runtime, request.namespace, request.run_id) end)
+    |> put_run(fn ->
+      with {:ok, run} <- read_run(base, namespace, run_id) do
+        runtime = runtime_for(stream, namespace, run_id, run["input"] || %{})
+        Engine.tick(runtime, namespace, run_id)
+      end
+    end)
   end
 
   @doc "Cancellation.cancel (Cancel). Durable fence first, local notification after."
@@ -337,6 +362,20 @@ defmodule FlowkitExec.Service.Handler do
 
   defp read_run(runtime, namespace, run_id) do
     FlowkitStore.read_run(runtime.store, %RunKey{namespace: namespace, run_id: run_id})
+  end
+
+  defp start_heartbeat(runtime, task) do
+    case Heartbeat.start_link(runtime: runtime, task: task) do
+      {:ok, pid} ->
+        pid
+
+      {:error, reason} ->
+        Logger.warning(
+          "heartbeat failed to start for #{task.external_activity_id}: #{inspect(reason)}"
+        )
+
+        nil
+    end
   end
 
   defp kernel_state(run), do: (run["projections"] || %{})["kernelState"] || %{}

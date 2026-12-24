@@ -120,6 +120,7 @@ defmodule FlowkitExec.RemoteActivityTest do
     assert registration["maxTasks"] == 8
     assert registration["maxConcurrency"] == 2
     assert registration["failFast"] == false
+    assert registration["timeoutMs"] == @timeout
 
     local_registry =
       DeepkodeHandlers.registry(
@@ -166,6 +167,64 @@ defmodule FlowkitExec.RemoteActivityTest do
                  "input" => %{"goal" => "fix"}
                }
              })
+  end
+
+  test "retryable non-branch kernel activities retry on the registration backoff schedule", %{
+    socket_path: socket_path
+  } do
+    sleeps = start_supervised!({Agent, fn -> [] end})
+
+    start_fake_node!(socket_path, fn _request ->
+      %{"ok" => false, "error" => "down", "retryable" => true}
+    end)
+
+    registry =
+      DeepkodeHandlers.registry(
+        %{"namespace" => "deepkode", "runId" => "run-1", "subject" => %{}},
+        socket_path,
+        @token,
+        @timeout,
+        sleep: fn ms -> Agent.update(sleeps, &(&1 ++ [ms])) end
+      )
+
+    for handler <- [
+          "kernel.system_step",
+          "kernel.ai_step",
+          "kernel.plan",
+          "kernel.synthesize"
+        ] do
+      Agent.update(sleeps, fn _ -> [] end)
+
+      assert {:error, %ActivityError{type: :failed, message: "down", retryable: true}} =
+               registry.handlers[handler].(%{"ref" => "step"})
+
+      assert Agent.get(sleeps, & &1) == [2_000, 4_000, 8_000, 10_000]
+    end
+  end
+
+  test "branch_task does not retry a retryable activity error", %{socket_path: socket_path} do
+    calls = start_supervised!({Agent, fn -> 0 end})
+
+    start_fake_node!(socket_path, fn _request ->
+      Agent.update(calls, &(&1 + 1))
+      %{"ok" => false, "error" => "down", "retryable" => true}
+    end)
+
+    registry =
+      DeepkodeHandlers.registry(
+        %{"namespace" => "deepkode", "runId" => "run-1", "subject" => %{}},
+        socket_path,
+        @token,
+        @timeout,
+        sleep: fn _ms -> flunk("branch_task must not sleep between attempts") end
+      )
+
+    handler = registry.handlers["kernel.branch_task"]
+
+    assert {:error, %ActivityError{message: "down", retryable: true}} =
+             handler.(%{external_activity_id: "deepkode:run-1:t1", input: %{"taskId" => "t1"}})
+
+    assert Agent.get(calls, & &1) == 1
   end
 
   test "rule handlers return the mapped action for a fact-driven response", %{
