@@ -1010,6 +1010,8 @@ defmodule FlowkitExec.Recovery do
   end
 
   defp fail_kernel(runtime, run, engine, message) do
+    message = kernel_failure_message(message)
+
     updated =
       embed_kernel_state(runtime, run, engine)
       |> Map.put("stage", engine.state["stage"])
@@ -1020,6 +1022,18 @@ defmodule FlowkitExec.Recovery do
 
     Runtime.commit_run(runtime, updated, "kernel:#{run["revision"]}", %{"status" => "failed"}, [])
   end
+
+  # Kernel handlers can return a plain string, a structured map, or an
+  # ActivityError. History/fingerprint data must stay canonical JSON, so
+  # normalize every failure reason to a bounded string before committing.
+  defp kernel_failure_message(message) when is_binary(message), do: message
+
+  defp kernel_failure_message(%FlowkitExec.ActivityError{message: message})
+       when is_binary(message),
+       do: message
+
+  defp kernel_failure_message(%{message: message}) when is_binary(message), do: message
+  defp kernel_failure_message(other), do: inspect(other)
 
   # Encodes the interpreter state into the snapshot's native fields. The
   # committed history carries every notification intent as data (delivery

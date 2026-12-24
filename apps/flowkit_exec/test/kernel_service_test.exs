@@ -147,6 +147,42 @@ defmodule FlowkitExec.KernelServiceTest do
     Supervisor.stop(sup, :normal, 5_000)
   end
 
+  test "kernel system-step ActivityError fails the run with a canonical string history message",
+       %{
+         store: store
+       } do
+    scenario = scenario_by_id!("entry-rule-release")
+    base = DurableKernelDriver.kernel_registry(@vector, scenario, nil)
+
+    registry = %{
+      base
+      | handlers:
+          Map.put(base.handlers, "kernel.system_step", fn _input ->
+            {:error,
+             FlowkitExec.ActivityError.failed(
+               "triage returned invalid JSON: (empty reply)",
+               false
+             )}
+          end)
+    }
+
+    {:ok, clock} = start_supervised({ManualClock, 1_000})
+    runtime = base_runtime(store, clock, registry)
+
+    {:ok, run} =
+      Runtime.start_kernel(
+        runtime,
+        scenario["definition"],
+        "kernel-error-1",
+        scenario["subject"],
+        "kernel-error"
+      )
+
+    assert run["status"] == "Failed"
+    [failed] = Enum.filter(run["history"], &(&1["kind"] == "kernel_failed"))
+    assert failed["data"]["message"] == "triage returned invalid JSON: (empty reply)"
+  end
+
   test "a service without a runtime_factory serves kernel work through its static runtime", %{
     store: store,
     socket_path: socket_path
