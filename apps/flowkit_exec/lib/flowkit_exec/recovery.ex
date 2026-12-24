@@ -850,6 +850,14 @@ defmodule FlowkitExec.Recovery do
       entry_epoch: job.epoch,
       limit: job.limits.max_concurrency,
       fail_fast: job.limits.fail_fast,
+      # The registration may carry a branch retry policy (the Deepkode
+      # `engineering` registration retries a retryable attempt — a bridge or
+      # Deepkode process failure mid-activity — while keeping the same
+      # occurrence/effect identity so Deepkode's activity-state replay
+      # resolves the same operation key). Parity fixtures carry none and keep
+      # the one-attempt default.
+      retry: registration_retry(job.registration),
+      timeout_ms: registration_timeout_ms(job.registration),
       input_builder: fn task_id, _position ->
         task = Map.fetch!(tasks, task_id)
 
@@ -857,12 +865,39 @@ defmodule FlowkitExec.Recovery do
           "taskId" => task_id,
           "agent" => task["agent"],
           "entryEpoch" => job.epoch,
-          "stepIndex" => job.index
+          "stepIndex" => job.index,
+          "input" => task["input"] || %{}
         }
       end,
       join_handler: nil
     ]
   end
+
+  defp registration_retry(registration) when is_map(registration) do
+    case registration["retry"] || registration[:retry] do
+      %{"maxAttempts" => attempts} = retry when is_integer(attempts) and attempts >= 1 ->
+        %{
+          "maxAttempts" => attempts,
+          "backoffMs" => retry["backoffMs"] || 0,
+          "multiplier" => retry["multiplier"] || 2.0,
+          "maxBackoffMs" => retry["maxBackoffMs"] || 0
+        }
+
+      _ ->
+        nil
+    end
+  end
+
+  defp registration_retry(_registration), do: nil
+
+  defp registration_timeout_ms(registration) when is_map(registration) do
+    case registration["timeoutMs"] || registration[:timeoutMs] do
+      timeout_ms when is_integer(timeout_ms) and timeout_ms > 0 -> timeout_ms
+      _other -> nil
+    end
+  end
+
+  defp registration_timeout_ms(_registration), do: nil
 
   # The join decision on a settled plan, then the interpreter continues on the
   # committed snapshot: the join feeding may synthesize (with a gate command)
@@ -985,6 +1020,8 @@ defmodule FlowkitExec.Recovery do
   end
 
   defp fail_kernel(runtime, run, engine, message) do
+    message = kernel_failure_message(message)
+
     updated =
       embed_kernel_state(runtime, run, engine)
       |> Map.put("stage", engine.state["stage"])
@@ -995,6 +1032,18 @@ defmodule FlowkitExec.Recovery do
 
     Runtime.commit_run(runtime, updated, "kernel:#{run["revision"]}", %{"status" => "failed"}, [])
   end
+
+  # Kernel handlers can return a plain string, a structured map, or an
+  # ActivityError. History/fingerprint data must stay canonical JSON, so
+  # normalize every failure reason to a bounded string before committing.
+  defp kernel_failure_message(message) when is_binary(message), do: message
+
+  defp kernel_failure_message(%FlowkitExec.ActivityError{message: message})
+       when is_binary(message),
+       do: message
+
+  defp kernel_failure_message(%{message: message}) when is_binary(message), do: message
+  defp kernel_failure_message(other), do: inspect(other)
 
   # Encodes the interpreter state into the snapshot's native fields. The
   # committed history carries every notification intent as data (delivery

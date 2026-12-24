@@ -33,6 +33,8 @@ defmodule FlowkitExec.Service.GrpcServer do
         def cancel(request, stream), do: Handler.cancel(stream, request)
         def status(request, stream), do: Handler.status(stream, request)
         def stream_events(request, stream), do: Handler.stream_events(stream, request)
+        def start_kernel(request, stream), do: Handler.start_kernel(stream, request)
+        def work(request, stream), do: Handler.work(stream, request)
       end
 
     Module.create(module, contents, Macro.Env.location(__ENV__))

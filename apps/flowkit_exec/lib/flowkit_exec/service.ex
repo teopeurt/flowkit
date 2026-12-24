@@ -5,7 +5,11 @@ defmodule FlowkitExec.Service do
 
   Nothing is started implicitly: the host builds the child spec and starts it
   explicitly under its own supervisor, passing the socket path and the
-  `FlowkitExec.Runtime` the contract handlers delegate to. The GenServer owns
+  `FlowkitExec.Runtime` the contract handlers delegate to. Kernel runs
+  (`StartKernel`/`Work`) may additionally be served through an optional
+  `runtime_factory` (a 1-arity function of `%{namespace, run_id, subject}`
+  returning a `FlowkitExec.Runtime`); the portable RPCs keep using the static
+  runtime. The GenServer owns
   the socket lifecycle:
 
   - the configured path is probed before binding: a live listener is refused
@@ -74,6 +78,7 @@ defmodule FlowkitExec.Service do
 
     :persistent_term.put({FlowkitExec.Service.Handler, :config, server}, %{
       runtime: config.runtime,
+      runtime_factory: config.runtime_factory,
       stream_poll_ms: config.stream_poll_ms,
       stream_timeout_ms: config.stream_timeout_ms,
       stream_max_events: config.stream_max_events
@@ -161,10 +166,18 @@ defmodule FlowkitExec.Service do
       raise ArgumentError, "runtime must be a FlowkitExec.Runtime"
     end
 
+    runtime_factory = opts[:runtime_factory]
+
+    unless is_nil(runtime_factory) or is_function(runtime_factory, 1) do
+      raise ArgumentError,
+            "runtime_factory must be a 1-arity function returning a FlowkitExec.Runtime"
+    end
+
     %{
       name: opts[:name] || __MODULE__,
       socket_path: socket_path,
       runtime: runtime,
+      runtime_factory: runtime_factory,
       stream_poll_ms: positive_int(opts[:stream_poll_ms], @default_stream_poll_ms),
       stream_timeout_ms: positive_int(opts[:stream_timeout_ms], @default_stream_timeout_ms),
       stream_max_events: positive_int(opts[:stream_max_events], @default_stream_max_events)
