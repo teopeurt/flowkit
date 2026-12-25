@@ -874,3 +874,6 @@ Remaining visibility gaps for this gate:
 - Graph execution timelines, distribution and other later milestones are not
   delivered by these gates.
 - Browser evidence was recorded only with disposable synthetic fixture data.
+- Open follow-up fixes and gaps (documented backlog from implementation,
+  independent reviews and the first Deepkode consumer run):
+  `../../docs/flowkit-inspector-followups.md`.
