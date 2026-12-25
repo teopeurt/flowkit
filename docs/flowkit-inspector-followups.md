@@ -24,6 +24,11 @@ workaround; P3 = hardening, polish or test coverage.
   (validated `^[a-z_][a-z0-9_]{0,62}$`) threaded through `Reader` and
   `Standalone`, a checked-in installer SQL (views + least-privilege role,
   idempotent) and README instructions; keep `inspector_gate` as default.
+  *Update 2026-12-25:* the Deepkode consumer now ships
+  `scripts/flowkit-inspector-views.sql` and its launcher installs it over
+  `FLOWKIT_SCHEMA` (teopeurt/deepkode PR #6) — consumer-side installer done;
+  the `FLOWKIT_INSPECTOR_SCHEMA` option in `Reader`/`Standalone` and a
+  FlowKit-repo installer remain open.
 - **IF-2 (P2) Consumer end-to-end convenience script.**
   The Deepkode run was assembled manually: install views, start the consumer
   stack (`deepkode-flowkit/scripts/run-flowkit-app.sh --local` with a mock LLM
@@ -34,6 +39,12 @@ workaround; P3 = hardening, polish or test coverage.
   `run-flowkit-app.sh` does not start the Inspector. Suggested fix: add a
   documented `scripts/consumer-e2e.sh` (or equivalent) in this repo that
   performs the whole path and tears everything down.
+  *Update 2026-12-25:* `deepkode-flowkit/scripts/run-flowkit-app.sh` now
+  fetches/compiles the FlowKit executor and `flowkit_live`, installs the
+  read-model views, starts the standalone Inspector (URL + token in the banner),
+  prints the token, and stops Deepkode + sidecar + Inspector together
+  (teopeurt/deepkode PR #6). Equivalent wiring for non-Deepkode hosts remains
+  open.
 - **IF-3 (P2) Standalone definitions catalogue.** The `/definitions` page in
   standalone mode is always empty (`No definitions are configured.`) because
   `FlowkitLive.Definitions.catalogue/0` only reads app-env `:definitions`
