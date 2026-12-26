@@ -65,6 +65,14 @@ defmodule FlowkitExec.RemoteActivityTest do
              RemoteActivity.call(retryable_path, @token, %{}, "kernel.plan", %{}, @timeout)
   end
 
+  test "a multi-kilobyte UTF-8 reply arrives as one complete frame", %{socket_path: socket_path} do
+    output = %{"summary" => String.duplicate("│ directory\n", 800)}
+    start_fake_node!(socket_path, fn _request -> %{"ok" => true, "output" => output} end)
+
+    assert {:ok, ^output} =
+             RemoteActivity.call(socket_path, @token, %{}, "kernel.branch_task", %{}, @timeout)
+  end
+
   test "a malformed response fails typed", %{socket_path: socket_path} do
     start_fake_node!(socket_path, fn _request -> %{"nope" => true} end)
 
