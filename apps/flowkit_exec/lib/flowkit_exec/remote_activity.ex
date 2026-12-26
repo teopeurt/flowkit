@@ -22,6 +22,8 @@ defmodule FlowkitExec.RemoteActivity do
   opened socket is closed on every path. The token is never logged.
   """
 
+  require Logger
+
   alias FlowkitExec.ActivityError
 
   @max_line 1_048_576
@@ -64,11 +66,13 @@ defmodule FlowkitExec.RemoteActivity do
   # The connection exists only to carry one request/response line pair: an
   # oversized request never opens a socket, and the `after` closes the socket
   # on every open-socket path (send failure, timeout, response read, decode).
+  # OTP can return a partial line when its receive buffer fills before LF.
+  # Size that buffer to the protocol cap and still verify the delimiter.
   defp connect(socket_path, payload) when byte_size(payload) < @max_line do
     :gen_tcp.connect(
       {:local, socket_path},
       0,
-      [:binary, packet: :line, active: false, packet_size: @max_line],
+      [:binary, packet: :line, active: false, packet_size: @max_line, buffer: @max_line],
       @connect_timeout_ms
     )
   end
@@ -89,14 +93,22 @@ defmodule FlowkitExec.RemoteActivity do
     case :gen_tcp.recv(sock, 0, timeout_ms) do
       # A `packet: :line` read filling the cap means the peer sent more than
       # the 1 MiB limit; the line is not a complete response.
-      {:ok, line} when byte_size(line) < @max_line -> {:ok, line}
-      {:ok, _line} -> {:error, :line_too_long}
-      {:error, reason} -> {:error, reason}
+      {:ok, line} when byte_size(line) >= @max_line ->
+        {:error, :line_too_long}
+
+      {:ok, <<>>} ->
+        {:error, :incomplete_line}
+
+      {:ok, line} ->
+        if :binary.last(line) == ?\n, do: {:ok, line}, else: {:error, :incomplete_line}
+
+      {:error, reason} ->
+        {:error, reason}
     end
   end
 
   defp decode_response(line) do
-    case Jason.decode(String.trim_trailing(line, "\n")) do
+    case Jason.decode(line) do
       {:ok, %{"ok" => true, "output" => output}} ->
         {:ok, output}
 
@@ -107,6 +119,7 @@ defmodule FlowkitExec.RemoteActivity do
         {:error, ActivityError.failed(message, response["retryable"] == true)}
 
       _ ->
+        Logger.warning("invalid activity response from Deepkode (#{byte_size(line)} bytes)")
         {:error, ActivityError.failed("invalid activity response from Deepkode")}
     end
   end
