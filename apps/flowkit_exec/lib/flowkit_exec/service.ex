@@ -79,6 +79,7 @@ defmodule FlowkitExec.Service do
     :persistent_term.put({FlowkitExec.Service.Handler, :config, server}, %{
       runtime: config.runtime,
       runtime_factory: config.runtime_factory,
+      authorization_token_digest: config.authorization_token_digest,
       stream_poll_ms: config.stream_poll_ms,
       stream_timeout_ms: config.stream_timeout_ms,
       stream_max_events: config.stream_max_events
@@ -173,11 +174,23 @@ defmodule FlowkitExec.Service do
             "runtime_factory must be a 1-arity function returning a FlowkitExec.Runtime"
     end
 
+    authorization_token = opts[:authorization_token]
+
+    unless is_nil(authorization_token) or
+             (is_binary(authorization_token) and authorization_token != "") do
+      raise ArgumentError, "authorization_token must be a non-empty binary"
+    end
+
     %{
       name: opts[:name] || __MODULE__,
       socket_path: socket_path,
       runtime: runtime,
       runtime_factory: runtime_factory,
+      authorization_token_digest:
+        if(is_binary(authorization_token),
+          do: :crypto.hash(:sha256, authorization_token),
+          else: nil
+        ),
       stream_poll_ms: positive_int(opts[:stream_poll_ms], @default_stream_poll_ms),
       stream_timeout_ms: positive_int(opts[:stream_timeout_ms], @default_stream_timeout_ms),
       stream_max_events: positive_int(opts[:stream_max_events], @default_stream_max_events)

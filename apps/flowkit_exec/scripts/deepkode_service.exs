@@ -6,7 +6,9 @@
 #                               connects to
 #   FLOWKIT_ACTIVITY_SOCKET   required — the Unix socket Deepkode's activity
 #                               callback server listens on
-#   FLOWKIT_ACTIVITY_TOKEN    required — the shared activity callback token
+#   FLOWKIT_ACTIVITY_TOKEN    required — the shared private token used by
+#                               activity callbacks and the narrow human Update
+#                               RPC (never persisted or logged)
 #   FLOWKIT_SCHEMA            optional — the store schema (default
 #                               `flowkit_deepkode`)
 #   FLOWKIT_ACTIVITY_TIMEOUT_MS
@@ -17,8 +19,9 @@
 # script raises on missing required configuration, starts the store Repo,
 # connects a native-v2 store schema and starts `FlowkitExec.Service` with a
 # `runtime_factory` that binds the Deepkode handlers to each incoming run
-# context (kernel runs) plus a static runtime for the portable RPCs. The token
-# is never logged. It parks until the service stops; the socket is removed by
+# context (kernel runs) plus a static runtime for the portable RPCs. The
+# private Update RPC is authenticated with the existing activity token and
+# derives its trusted owner scope per run; the token is never logged. It parks until the service stops; the socket is removed by
 # the service's terminate.
 required = [
   "FLOWKIT_POSTGRES_URL",
@@ -94,6 +97,7 @@ static_runtime = FlowkitExec.Runtime.new(store, registry: static_registry, nativ
        socket_path: service_socket,
        runtime: static_runtime,
        runtime_factory: runtime_factory,
+       authorization_token: token,
        name: FlowkitExec.Service,
        stream_poll_ms: 25,
        stream_timeout_ms: 120_000,

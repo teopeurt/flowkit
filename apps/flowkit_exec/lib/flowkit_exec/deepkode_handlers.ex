@@ -12,7 +12,7 @@ defmodule FlowkitExec.DeepkodeHandlers do
   never invents a gate action.
   """
 
-  alias FlowkitExec.{ActivityError, Registry, RemoteActivity}
+  alias FlowkitExec.{ActivityError, Registry, RemoteActivity, TrustedOwner}
 
   @version "deepkode-v1"
   @max_attempts 5
@@ -46,7 +46,7 @@ defmodule FlowkitExec.DeepkodeHandlers do
       retry_retryable(fn -> forward.(handler, input) end, sleep, 1)
     end
 
-    subject = context["subject"] || %{}
+    subject = Map.get(context, "subject") || Map.get(context, :subject) || %{}
 
     handlers = %{
       "kernel.system_step" => fn input -> retrying.("kernel.system_step", input) end,
@@ -73,10 +73,29 @@ defmodule FlowkitExec.DeepkodeHandlers do
       },
       "kernel.rule:routeTriage" => rule("routeTriage", ["proceed", "reject"], forward),
       "kernel.rule:routeAssess" => rule("routeAssess", ["proceed", "revise", "block"], forward),
-      "kernel.rule:allTasksCompleted" => rule("allTasksCompleted", ["complete", "fail"], forward)
+      "kernel.rule:allTasksCompleted" => rule("allTasksCompleted", ["complete", "fail"], forward),
+      # The trusted single-owner human context is derived in the executor, not
+      # accepted from a caller: a human update must carry authenticated
+      # provenance persisted on its private queued envelope (outside the user
+      # command), while every other origin stays the anonymous resolution
+      # Signal always used.
+      "kernel.resolve_context" => fn input ->
+        resolve_trusted_context(input, subject)
+      end
     }
 
     Registry.new(@version, handlers)
+  end
+
+  defp resolve_trusted_context(input, subject) when is_map(input) do
+    origin = Map.get(input, :origin) || Map.get(input, "origin")
+    provenance = Map.get(input, :provenance) || Map.get(input, "provenance")
+
+    if origin in ["human", :human] do
+      TrustedOwner.resolve_context(subject, provenance)
+    else
+      {:ok, %{"actor" => nil, "facts" => %{}, "priorResult" => nil}}
+    end
   end
 
   defp rule(name, actions, forward) do

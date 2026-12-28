@@ -324,6 +324,33 @@ defmodule FlowkitExec.Runtime do
         command
       )
 
+  @doc """
+  Applies the private authenticated single-owner human Update to a kernel run
+  with exact expected-revision CAS, content-bound replay, trusted owner scope
+  and explicit `owner` wait validation (`Recovery.update_human_kernel/8`).
+  """
+  def update_human(
+        %__MODULE__{} = runtime,
+        namespace,
+        run_id,
+        operation_id,
+        action,
+        expected_revision,
+        project_id,
+        card_id
+      ) do
+    FlowkitExec.Recovery.update_human_kernel(
+      runtime,
+      namespace,
+      run_id,
+      operation_id,
+      action,
+      expected_revision,
+      project_id,
+      card_id
+    )
+  end
+
   @doc "The persisted interpreter state projection of a kernel run."
   def kernel_state(%__MODULE__{store: store}, namespace, run_id) do
     with {:ok, run} <-
