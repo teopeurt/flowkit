@@ -199,6 +199,35 @@ defmodule FlowkitExecutor.WorkResponse do
   field(:worked, 2, type: :bool)
 end
 
+defmodule FlowkitExecutor.UpdateRequest do
+  @moduledoc false
+
+  use Protobuf,
+    full_name: "flowkit_executor.UpdateRequest",
+    protoc_gen_elixir_version: "0.17.1",
+    syntax: :proto3
+
+  field(:namespace, 1, type: :string)
+  field(:run_id, 2, type: :string, json_name: "runId")
+  field(:operation_id, 3, type: :string, json_name: "operationId")
+  field(:expected_revision, 4, type: :string, json_name: "expectedRevision")
+  field(:action, 5, type: :string)
+  field(:project_id, 6, type: :string, json_name: "projectId")
+  field(:card_id, 7, type: :string, json_name: "cardId")
+  field(:authorization, 8, type: :string)
+end
+
+defmodule FlowkitExecutor.UpdateResponse do
+  @moduledoc false
+
+  use Protobuf,
+    full_name: "flowkit_executor.UpdateResponse",
+    protoc_gen_elixir_version: "0.17.1",
+    syntax: :proto3
+
+  field(:run_json, 1, type: :string, json_name: "runJson")
+end
+
 defmodule FlowkitExecutor.Executor.Service do
   @moduledoc false
 
@@ -221,6 +250,8 @@ defmodule FlowkitExecutor.Executor.Service do
   rpc(:StartKernel, FlowkitExecutor.StartRunRequest, FlowkitExecutor.StartRunResponse)
 
   rpc(:Work, FlowkitExecutor.WorkRequest, FlowkitExecutor.WorkResponse)
+
+  rpc(:Update, FlowkitExecutor.UpdateRequest, FlowkitExecutor.UpdateResponse)
 end
 
 defmodule FlowkitExecutor.Executor.Stub do

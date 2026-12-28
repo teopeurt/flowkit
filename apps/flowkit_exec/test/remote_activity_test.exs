@@ -118,7 +118,8 @@ defmodule FlowkitExec.RemoteActivityTest do
                "kernel.orchestrator:engineering",
                "kernel.rule:routeTriage",
                "kernel.rule:routeAssess",
-               "kernel.rule:allTasksCompleted"
+               "kernel.rule:allTasksCompleted",
+               "kernel.resolve_context"
              ])
 
     # The engineering registration (Spec §4): bounded agents and limits; local

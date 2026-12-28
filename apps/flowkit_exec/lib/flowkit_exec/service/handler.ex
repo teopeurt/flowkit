@@ -25,10 +25,12 @@ defmodule FlowkitExec.Service.Handler do
     StartRunResponse,
     StatusResponse,
     TickResponse,
+    UpdateResponse,
     WorkResponse
   }
 
   @terminal_statuses ["Completed", "Failed", "Cancelled", "Terminated"]
+  @max_revision 9_223_372_036_854_775_807
 
   ## Unary contract handlers
 
@@ -162,6 +164,45 @@ defmodule FlowkitExec.Service.Handler do
     case fun.() do
       %WorkResponse{} = response -> response
       {:error, error} -> raise_rpc(error)
+    end
+  end
+
+  @doc """
+  Private human Update: authenticates the host token before any run disclosure,
+  validates the canonical expected revision and request scope, uses the
+  per-run runtime and delegates the enforced owner/action/CAS/replay rules to
+  `Runtime.update_human/8`.
+  """
+  def update(stream, request) do
+    config = config!(stream)
+    verify_update_authorization!(config, request.authorization)
+    expected_revision = parse_expected_revision!(request.expected_revision)
+    validate_update_fields!(request)
+
+    namespace = request.namespace
+    run_id = request.run_id
+    base = runtime!(stream)
+
+    case read_run(base, namespace, run_id) do
+      {:ok, run} ->
+        runtime = runtime_for(stream, namespace, run_id, run["input"] || %{})
+
+        %UpdateResponse{}
+        |> put_run(fn ->
+          Runtime.update_human(
+            runtime,
+            namespace,
+            run_id,
+            request.operation_id,
+            request.action,
+            expected_revision,
+            request.project_id,
+            request.card_id
+          )
+        end)
+
+      {:error, error} ->
+        raise_rpc(error)
     end
   end
 
@@ -391,6 +432,83 @@ defmodule FlowkitExec.Service.Handler do
   defp clamp(value, bound) when value > bound, do: bound
   defp clamp(value, _bound), do: value
 
+  defp verify_update_authorization!(config, supplied) do
+    expected_digest = config[:authorization_token_digest]
+
+    cond do
+      not is_binary(expected_digest) ->
+        rpc_error(:failed_precondition, "Update is not configured with private authorization")
+
+      not is_binary(supplied) ->
+        rpc_error(:unauthenticated, "Update authorization failed")
+
+      not secure_compare(expected_digest, :crypto.hash(:sha256, supplied)) ->
+        rpc_error(:unauthenticated, "Update authorization failed")
+
+      true ->
+        :ok
+    end
+  end
+
+  defp secure_compare(left, right) when is_binary(left) and is_binary(right) do
+    if byte_size(left) == byte_size(right) do
+      secure_compare_bytes(left, right, 0) == 0
+    else
+      false
+    end
+  end
+
+  defp secure_compare_bytes(<<left_byte, left::binary>>, <<right_byte, right::binary>>, acc) do
+    secure_compare_bytes(
+      left,
+      right,
+      Bitwise.bor(acc, Bitwise.bxor(left_byte, right_byte))
+    )
+  end
+
+  defp secure_compare_bytes(<<>>, <<>>, acc), do: acc
+
+  defp parse_expected_revision!(value) when is_binary(value) do
+    if Regex.match?(~r/\A(?:0|[1-9][0-9]*)\z/, value) do
+      revision = String.to_integer(value)
+
+      if revision <= @max_revision do
+        revision
+      else
+        rpc_error(:invalid_argument, "expected_revision is out of range")
+      end
+    else
+      rpc_error(
+        :invalid_argument,
+        "expected_revision must be a canonical nonnegative decimal string"
+      )
+    end
+  end
+
+  defp parse_expected_revision!(_value) do
+    rpc_error(
+      :invalid_argument,
+      "expected_revision must be a canonical nonnegative decimal string"
+    )
+  end
+
+  defp validate_update_fields!(request) do
+    fields = [
+      {"namespace", request.namespace},
+      {"run_id", request.run_id},
+      {"operation_id", request.operation_id},
+      {"action", request.action},
+      {"project_id", request.project_id},
+      {"card_id", request.card_id}
+    ]
+
+    Enum.each(fields, fn {field, value} ->
+      unless is_binary(value) and String.trim(value) != "" do
+        rpc_error(:invalid_argument, "#{field} must be a non-empty string")
+      end
+    end)
+  end
+
   defp decode_json!(nil), do: %{}
 
   defp decode_json!(binary) when is_binary(binary) do
@@ -422,14 +540,19 @@ defmodule FlowkitExec.Service.Handler do
   defp status_code(kind) when kind in [:invalid_definition, :invalid_binding],
     do: :invalid_argument
 
-  defp status_code(kind) when kind in [:conflict, :contention, :duplicate_operation], do: :aborted
+  defp status_code(kind) when kind in [:conflict, :contention, :duplicate_operation, :lease_lost],
+    do: :aborted
 
   defp status_code(kind)
        when kind in [:pin_mismatch, :handler_registry_mismatch, :unsupported_capability],
        do: :failed_precondition
 
+  defp status_code(:failed_precondition), do: :failed_precondition
+  defp status_code(:invalid_argument), do: :invalid_argument
+  defp status_code(:permission_denied), do: :permission_denied
+  defp status_code(:unauthenticated), do: :unauthenticated
+
   defp status_code(:limit_exceeded), do: :out_of_range
-  defp status_code(:lease_lost), do: :aborted
   defp status_code(:cross_run_enqueue), do: :invalid_argument
   defp status_code(_other), do: :internal
 

@@ -42,6 +42,11 @@ service Executor {
   // Performs one kernel work unit (Work): claim/attempt/complete one branch
   // task when one is runnable, otherwise pump the run (Recovery.pump_in).
   rpc Work(WorkRequest) returns (WorkResponse);
+
+  // Private authenticated human Update for a single-owner Deepkode kernel
+  // run: validates token, scope, action, owner wait and expected revision,
+  // durably accepts the action with content-bound operation replay.
+  rpc Update(UpdateRequest) returns (UpdateResponse);
 }
 
 message StartRunRequest {
@@ -154,4 +159,25 @@ message WorkResponse {
   // Whether state changed (a pump committed a step) or a branch task was
   // executed by this work unit.
   bool worked = 2;
+}
+
+message UpdateRequest {
+  string namespace = 1;
+  string run_id = 2;
+  // Stable operation identity bound to the run and expected revision.
+  string operation_id = 3;
+  // Canonical nonnegative decimal revision the caller observed.
+  string expected_revision = 4;
+  // A declared human action name from the pinned definition.
+  string action = 5;
+  // Trusted owner scope binding the run subject.
+  string project_id = 6;
+  string card_id = 7;
+  // Existing private activity token; never persisted or logged.
+  string authorization = 8;
+}
+
+message UpdateResponse {
+  // The current canonical run snapshot as JSON after the update (or replay).
+  string run_json = 1;
 }

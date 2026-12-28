@@ -39,7 +39,7 @@ defmodule FlowkitExec.Recovery do
   snapshot with no double dispatch and no replayed branch.
   """
 
-  alias FlowkitExec.{Bindings, Branch, Runtime}
+  alias FlowkitExec.{Bindings, Branch, Runtime, TrustedOwner}
   alias FlowkitExec.FlowDefinition
   alias FlowkitStore.{Error, RunKey, Task}
   alias FlowkitLang.Canonical
@@ -624,6 +624,290 @@ defmodule FlowkitExec.Recovery do
 
       {:error, error} ->
         {:error, error}
+    end
+  end
+
+  @doc """
+  Applies the private authenticated human Update RPC to a kernel run.
+
+  Authorization is verified by the service before this call. This path enforces
+  the bound single-owner scope, exact expected revision CAS, content-bound
+  durable idempotency before stale checks, the eligible explicit `owner`
+  human wait and a declared human action. Replay re-reads and returns the
+  current snapshot without re-executing the accepted command. The generic
+  internal `update_kernel/6` path is untouched.
+  """
+  def update_human_kernel(
+        runtime,
+        namespace,
+        run_id,
+        operation_id,
+        action,
+        expected_revision,
+        project_id,
+        card_id
+      )
+      when is_binary(namespace) and is_binary(run_id) and is_binary(operation_id) and
+             is_binary(action) and is_integer(expected_revision) and expected_revision >= 0 and
+             is_binary(project_id) and is_binary(card_id) do
+    key = %RunKey{namespace: namespace, run_id: run_id}
+    command = %{"action" => action}
+    actor = TrustedOwner.actor(project_id)
+    provenance = TrustedOwner.provenance(project_id, card_id)
+
+    content = %{
+      "expectedRevision" => expected_revision,
+      "operationId" => operation_id,
+      "origin" => "human",
+      "command" => command,
+      "actor" => actor,
+      "facts" => %{},
+      "scope" => %{"projectId" => project_id, "cardId" => card_id},
+      "provenance" => provenance
+    }
+
+    with {:ok, fingerprint} <- Canonical.sha256_pin(content),
+         {:ok, run} <- FlowkitStore.read_run(runtime.store, key),
+         :ok <- Runtime.verify_pinned(runtime, run),
+         :ok <- require_kernel_update_run(run),
+         :ok <- TrustedOwner.validate_scope(run["input"] || %{}, project_id, card_id),
+         {:ok, nil} <-
+           FlowkitStore.replay_operation(
+             runtime.store,
+             key,
+             "kernel-human-update:" <> operation_id,
+             fingerprint
+           ) do
+      with :ok <- expected_revision_check(run, expected_revision),
+           :ok <- eligible_owner_wait(run),
+           :ok <- valid_human_action(runtime, run, action) do
+        accept_human_update(
+          runtime,
+          namespace,
+          run,
+          operation_id,
+          action,
+          fingerprint,
+          provenance
+        )
+      end
+    else
+      {:ok, %FlowkitStore.CommitResult{}} ->
+        replay_human_update(runtime, namespace, run_id)
+
+      {:error, error} ->
+        {:error, error}
+    end
+  end
+
+  def update_human_kernel(_, _, _, _, _, _, _, _) do
+    {:error, %Error{kind: :invalid_argument, message: "malformed private human update arguments"}}
+  end
+
+  defp require_kernel_update_run(run) do
+    if kernel_run?(run) do
+      :ok
+    else
+      {:error,
+       Error.capability(
+         "human-update",
+         "run.kind",
+         "Update is only served for kernel runs started through StartKernel."
+       )}
+    end
+  end
+
+  defp expected_revision_check(run, expected_revision) do
+    actual = run["revision"]
+
+    if actual == expected_revision,
+      do: :ok,
+      else: {:error, Error.conflict(expected_revision, actual)}
+  end
+
+  defp eligible_owner_wait(run) do
+    state = (run["projections"] || %{})["kernelState"] || %{}
+    pending_role = get_in(state, ["state", "pendingRole"])
+
+    cond do
+      run["status"] != "Waiting" ->
+        {:error,
+         Error.capability(
+           "human-update",
+           "run.status",
+           "run is #{run["status"]} and cannot accept a human action."
+         )}
+
+      state["phase"] != "human" ->
+        {:error,
+         Error.capability(
+           "human-update",
+           "kernelState.phase",
+           "run is not parked on an eligible human wait (phase #{inspect(state["phase"])})."
+         )}
+
+      pending_role != "owner" ->
+        {:error,
+         Error.capability(
+           "human-update",
+           "kernelState.state.pendingRole",
+           ~s(human wait pendingRole must be "owner", got #{inspect(pending_role)}.)
+         )}
+
+      true ->
+        :ok
+    end
+  end
+
+  defp valid_human_action(runtime, run, action) do
+    with {:ok, engine} <- kernel_engine(runtime, run) do
+      stage = engine.state["stage"]
+
+      case FlowDefinition.Definition.action_definition(engine.definition, stage, action) do
+        %{kind: kind} when kind in [nil, "human"] ->
+          :ok
+
+        _missing_or_other_kind ->
+          {:error,
+           %Error{
+             kind: :invalid_argument,
+             message: ~s(Action "#{action}" is not a valid human action from stage "#{stage}".)
+           }}
+      end
+    end
+  end
+
+  defp accept_human_update(runtime, namespace, run, operation_id, action, fingerprint, provenance) do
+    with :ok <-
+           verify_registered_resolver(
+             runtime,
+             run,
+             provenance,
+             operation_id,
+             action
+           ),
+         {:ok, engine} <- kernel_engine(runtime, run) do
+      engine =
+        FlowDefinition.enqueue(
+          engine,
+          {:apply, "human", operation_id, %{"action" => action}},
+          provenance
+        )
+
+      updated =
+        embed_kernel_state(runtime, run, engine)
+        |> Map.put("stage", engine.state["stage"])
+        |> Map.put("operation_index", 0)
+        |> Map.put("status", "Running")
+
+      with {:ok, committed} <-
+             Runtime.commit_run_with_id(
+               runtime,
+               updated,
+               "kernel-human-update:" <> operation_id,
+               fingerprint,
+               %{"status" => "accepted"},
+               []
+             ) do
+        if committed["status"] == "Running",
+          do: pump_kernel(runtime, namespace, committed["pin"]["run_id"]),
+          else: {:ok, committed}
+      end
+    end
+  end
+
+  defp verify_registered_resolver(runtime, run, provenance, operation_id, action) do
+    handlers = runtime.registry.handlers
+    state = (run["projections"] || %{})["kernelState"] || %{}
+
+    case Map.get(handlers, "kernel.resolve_context") do
+      resolver when is_function(resolver, 1) ->
+        result =
+          try do
+            resolver.(%{
+              origin: "human",
+              operation_id: operation_id,
+              command: %{"action" => action},
+              state: state["state"] || %{},
+              provenance: provenance
+            })
+          rescue
+            _error -> {:error, "trusted resolver failed"}
+          catch
+            _kind, _reason -> {:error, "trusted resolver failed"}
+          end
+
+        verify_resolver_result(result, provenance["projectId"])
+
+      _absent ->
+        {:error,
+         %Error{
+           kind: :permission_denied,
+           message: "trusted resolver is not registered for private human update"
+         }}
+    end
+  end
+
+  defp verify_resolver_result({:error, reason}, _project_id), do: resolver_error(reason)
+
+  defp verify_resolver_result({:ok, context}, project_id),
+    do: verify_resolver_actor(context, project_id)
+
+  defp verify_resolver_result(context, project_id) when is_map(context),
+    do: verify_resolver_actor(context, project_id)
+
+  defp verify_resolver_result(_other, _project_id) do
+    resolver_error("trusted resolver returned no context")
+  end
+
+  defp verify_resolver_actor(context, project_id) when is_map(context) do
+    actor = context["actor"] || context[:actor]
+    expected = TrustedOwner.actor(project_id)
+
+    if actor == expected do
+      :ok
+    else
+      resolver_error("trusted resolver did not return the bound owner actor")
+    end
+  end
+
+  defp verify_resolver_actor(_context, _project_id),
+    do: resolver_error("trusted resolver returned a malformed context")
+
+  defp resolver_error(%Error{} = error), do: {:error, error}
+
+  defp resolver_error(reason) when is_binary(reason),
+    do: {:error, %Error{kind: :permission_denied, message: reason}}
+
+  defp resolver_error(reason),
+    do: {:error, %Error{kind: :permission_denied, message: inspect(reason)}}
+
+  defp replay_human_update(runtime, namespace, run_id) do
+    key = %RunKey{namespace: namespace, run_id: run_id}
+
+    with {:ok, current} <- FlowkitStore.read_run(runtime.store, key),
+         :ok <- Runtime.verify_pinned(runtime, current),
+         :ok <- ensure_private_resolver(runtime, current) do
+      if current["status"] == "Running",
+        do: pump_kernel(runtime, namespace, run_id),
+        else: {:ok, current}
+    end
+  end
+
+  defp ensure_private_resolver(runtime, run) do
+    cond do
+      run["status"] != "Running" ->
+        :ok
+
+      is_function(Map.get(runtime.registry.handlers, "kernel.resolve_context"), 1) ->
+        :ok
+
+      true ->
+        {:error,
+         %Error{
+           kind: :permission_denied,
+           message: "trusted resolver is not registered for private human update"
+         }}
     end
   end
 

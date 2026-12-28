@@ -251,6 +251,26 @@ defmodule FlowkitExec.FlowDefinition do
   """
   @spec enqueue(t(), {:apply, String.t(), String.t(), map()}) :: t()
   def enqueue(engine, {:apply, origin, operation_id, command}) do
+    enqueue(engine, {:apply, origin, operation_id, command}, nil)
+  end
+
+  @doc """
+  Enqueues a consumer command with authenticated provenance persisted on the
+  private envelope outside the user command. Generic callers omit provenance so
+  exported snapshots keep their wire shape; the private human Update carries
+  the trusted resolver's provenance here.
+  """
+  @spec enqueue(t(), {:apply, String.t(), String.t(), map()}, map() | nil) :: t()
+  def enqueue(engine, {:apply, origin, operation_id, command}, nil) do
+    push_command(engine, command_envelope(origin, operation_id, command))
+  end
+
+  def enqueue(engine, {:apply, origin, operation_id, command}, provenance)
+      when is_map(provenance) do
+    push_command(engine, command_envelope(origin, operation_id, command, provenance))
+  end
+
+  defp command_envelope(origin, operation_id, command, provenance \\ nil) do
     envelope = %{
       operationId: operation_id,
       origin: origin,
@@ -258,7 +278,7 @@ defmodule FlowkitExec.FlowDefinition do
       completion: %{update_id: operation_id}
     }
 
-    push_command(engine, envelope)
+    if is_map(provenance), do: Map.put(envelope, :provenance, provenance), else: envelope
   end
 
   @doc "Whether the interpreter has no pending work (parked on a human action, SLA or orchestration)."
@@ -494,12 +514,17 @@ defmodule FlowkitExec.FlowDefinition do
   defp phase(%__MODULE__{}), do: "human"
 
   defp export_envelope(envelope) do
-    %{
+    exported = %{
       "operationId" => envelope.operationId,
       "origin" => envelope.origin,
       "command" => envelope.command,
       "completion" => envelope.completion && %{"updateId" => envelope.completion.update_id}
     }
+
+    case Map.get(envelope, :provenance) do
+      nil -> exported
+      provenance -> Map.put(exported, "provenance", provenance)
+    end
   end
 
   defp export_cursor(cursor) do
@@ -560,12 +585,17 @@ defmodule FlowkitExec.FlowDefinition do
   end
 
   defp restore_envelope(envelope) do
-    %{
+    restored = %{
       operationId: envelope["operationId"],
       origin: envelope["origin"],
       command: envelope["command"],
       completion: restore_completion(envelope["completion"])
     }
+
+    case Map.get(envelope, "provenance") do
+      nil -> restored
+      provenance -> Map.put(restored, :provenance, provenance)
+    end
   end
 
   defp restore_completion(nil), do: nil
@@ -1734,7 +1764,8 @@ defmodule FlowkitExec.FlowDefinition do
           origin: envelope.origin,
           operation_id: envelope.operationId,
           command: envelope.command,
-          state: engine.state
+          state: engine.state,
+          provenance: Map.get(envelope, :provenance)
         })
 
       case result do
