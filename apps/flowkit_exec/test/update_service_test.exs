@@ -967,6 +967,200 @@ defmodule FlowkitExec.UpdateServiceTest do
            ) == [[1]]
   end
 
+  test "Update carries a bounded note into the stored transition command with server-derived actor",
+       %{store: store, socket_path: socket_path} do
+    stack = start_stack!(store, socket_path, @token)
+    on_exit(fn -> stop_stack(stack) end)
+
+    started = start_owner_run!(stack, "owner-note")
+    note = "owner note — 日本語 😀\nline two\tcol\rreturn"
+
+    request =
+      update_request(
+        "owner-note",
+        "op-note",
+        Integer.to_string(started["revision"]),
+        "deny",
+        note: note
+      )
+
+    completed = decode(apply(stack.server, :update, [request, stack.stream]).run_json)
+    assert completed["status"] == "Completed"
+    assert completed["stage"] == "denied"
+
+    persisted = read_run(store, @namespace, "owner-note")
+    assert [transition] = transitions(persisted)
+
+    assert transition["command"] == %{
+             "action" => "deny",
+             "actorId" => "owner",
+             "note" => note
+           }
+  end
+
+  test "a 4000-character UTF-8 note is accepted at the bound",
+       %{store: store, socket_path: socket_path} do
+    stack = start_stack!(store, socket_path, @token)
+    on_exit(fn -> stop_stack(stack) end)
+
+    started = start_owner_run!(stack, "owner-note-boundary")
+    note = String.duplicate("😀", 4000)
+    assert byte_size(note) > 4000
+
+    request =
+      update_request(
+        "owner-note-boundary",
+        "op-note-boundary",
+        Integer.to_string(started["revision"]),
+        "deny",
+        note: note
+      )
+
+    completed = decode(apply(stack.server, :update, [request, stack.stream]).run_json)
+    assert completed["status"] == "Completed"
+    assert completed["stage"] == "denied"
+
+    persisted = read_run(store, @namespace, "owner-note-boundary")
+    assert [transition] = transitions(persisted)
+    assert transition["command"]["note"] == note
+  end
+
+  test "replay requires the same note and a different note conflicts",
+       %{store: store, socket_path: socket_path} do
+    stack = start_stack!(store, socket_path, @token)
+    on_exit(fn -> stop_stack(stack) end)
+
+    started = start_owner_run!(stack, "owner-note-replay")
+    original_revision = Integer.to_string(started["revision"])
+
+    approve =
+      update_request(
+        "owner-note-replay",
+        "op-approve-note",
+        original_revision,
+        "approve",
+        note: "looks good"
+      )
+
+    first = decode(apply(stack.server, :update, [approve, stack.stream]).run_json)
+    assert first["status"] == "Waiting"
+    assert first["stage"] == "review"
+
+    finish =
+      update_request(
+        "owner-note-replay",
+        "op-finish-note",
+        Integer.to_string(first["revision"]),
+        "finish"
+      )
+
+    completed = decode(apply(stack.server, :update, [finish, stack.stream]).run_json)
+    assert completed["status"] == "Completed"
+    assert completed["stage"] == "done"
+    assert length(transitions(completed)) == 2
+
+    replayed = decode(apply(stack.server, :update, [approve, stack.stream]).run_json)
+    current = read_run(store, @namespace, "owner-note-replay")
+    assert replayed == current
+    assert replayed["revision"] == completed["revision"]
+    assert length(transitions(replayed)) == 2
+
+    different_note =
+      update_request(
+        "owner-note-replay",
+        "op-approve-note",
+        original_revision,
+        "approve",
+        note: "different note"
+      )
+
+    error =
+      assert_raise GRPC.RPCError, fn ->
+        apply(stack.server, :update, [different_note, stack.stream])
+      end
+
+    assert error.status == GRPC.Status.aborted()
+    assert read_run(store, @namespace, "owner-note-replay") == current
+  end
+
+  test "empty note is equivalent to an absent note and leaves the transition command unchanged",
+       %{store: store, socket_path: socket_path} do
+    stack = start_stack!(store, socket_path, @token)
+    on_exit(fn -> stop_stack(stack) end)
+
+    started = start_owner_run!(stack, "owner-note-empty")
+    revision = Integer.to_string(started["revision"])
+
+    with_empty =
+      update_request("owner-note-empty", "op-empty-note", revision, "deny", note: "")
+
+    completed = decode(apply(stack.server, :update, [with_empty, stack.stream]).run_json)
+    assert completed["status"] == "Completed"
+    assert completed["stage"] == "denied"
+
+    persisted = read_run(store, @namespace, "owner-note-empty")
+    assert [transition] = transitions(persisted)
+    assert transition["command"] == %{"action" => "deny", "actorId" => "owner"}
+    refute Map.has_key?(transition["command"], "note")
+
+    without_note =
+      update_request("owner-note-empty", "op-empty-note", revision, "deny")
+
+    replayed = decode(apply(stack.server, :update, [without_note, stack.stream]).run_json)
+    assert replayed == persisted
+    assert length(transitions(replayed)) == 1
+  end
+
+  test "notes over 4000 characters, with control characters or invalid UTF-8 reject typed without state change",
+       %{store: store, schema: schema, socket_path: socket_path} do
+    stack = start_stack!(store, socket_path, @token)
+    on_exit(fn -> stop_stack(stack) end)
+
+    started = start_owner_run!(stack, "owner-note-invalid")
+    original = read_run(store, @namespace, "owner-note-invalid")
+
+    invalid_notes = [
+      {"too-long-ascii", String.duplicate("a", 4001)},
+      {"too-long-utf8", String.duplicate("é", 4001)},
+      {"nul", "bad\u0000note"},
+      {"bell", "bad\u0007note"},
+      {"vertical-tab", "bad\u000Bnote"},
+      {"form-feed", "bad\u000Cnote"},
+      {"escape", "bad\u001Bnote"},
+      {"delete", "bad\u007Fnote"},
+      {"c1", "bad\u0085note"},
+      {"invalid-utf8", <<0xFF, 0xFE>>}
+    ]
+
+    for {label, note} <- invalid_notes do
+      request =
+        update_request(
+          "owner-note-invalid",
+          "op-note-invalid-#{label}",
+          Integer.to_string(started["revision"]),
+          "deny",
+          note: note
+        )
+
+      error =
+        assert_raise GRPC.RPCError, fn ->
+          apply(stack.server, :update, [request, stack.stream])
+        end
+
+      assert error.status == GRPC.Status.invalid_argument(),
+             "expected invalid_argument for #{label}"
+    end
+
+    assert read_run(store, @namespace, "owner-note-invalid") == original
+    assert transitions(original) == []
+
+    assert rows(
+             schema,
+             "SELECT count(*) FROM #{tbl(schema, "operations")} WHERE namespace=$1 AND run_id=$2 AND operation_id LIKE 'kernel-human-update:op-note-invalid-%'",
+             [@namespace, "owner-note-invalid"]
+           ) == [[0]]
+  end
+
   # --- plumbing -------------------------------------------------------------------
 
   defp start_stack!(store, socket_path, service_token) do

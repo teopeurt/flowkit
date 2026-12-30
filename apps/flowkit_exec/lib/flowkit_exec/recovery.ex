@@ -633,9 +633,9 @@ defmodule FlowkitExec.Recovery do
   Authorization is verified by the service before this call. This path enforces
   the bound single-owner scope, exact expected revision CAS, content-bound
   durable idempotency before stale checks, the eligible explicit `owner`
-  human wait and a declared human action. Replay re-reads and returns the
-  current snapshot without re-executing the accepted command. The generic
-  internal `update_kernel/6` path is untouched.
+  human wait, a declared human action and an optional bounded note. Replay
+  re-reads and returns the current snapshot without re-executing the accepted
+  command. The generic internal `update_kernel/6` path is untouched.
   """
   def update_human_kernel(
         runtime,
@@ -646,12 +646,37 @@ defmodule FlowkitExec.Recovery do
         expected_revision,
         project_id,
         card_id
+      ) do
+    update_human_kernel(
+      runtime,
+      namespace,
+      run_id,
+      operation_id,
+      action,
+      expected_revision,
+      project_id,
+      card_id,
+      nil
+    )
+  end
+
+  def update_human_kernel(
+        runtime,
+        namespace,
+        run_id,
+        operation_id,
+        action,
+        expected_revision,
+        project_id,
+        card_id,
+        note
       )
       when is_binary(namespace) and is_binary(run_id) and is_binary(operation_id) and
              is_binary(action) and is_integer(expected_revision) and expected_revision >= 0 and
-             is_binary(project_id) and is_binary(card_id) do
+             is_binary(project_id) and is_binary(card_id) and
+             (is_nil(note) or is_binary(note)) do
     key = %RunKey{namespace: namespace, run_id: run_id}
-    command = %{"action" => action}
+    command = human_update_command(action, note)
     actor = TrustedOwner.actor(project_id)
     provenance = TrustedOwner.provenance(project_id, card_id)
 
@@ -686,7 +711,7 @@ defmodule FlowkitExec.Recovery do
           namespace,
           run,
           operation_id,
-          action,
+          command,
           fingerprint,
           provenance
         )
@@ -700,9 +725,15 @@ defmodule FlowkitExec.Recovery do
     end
   end
 
-  def update_human_kernel(_, _, _, _, _, _, _, _) do
+  def update_human_kernel(_, _, _, _, _, _, _, _, _) do
     {:error, %Error{kind: :invalid_argument, message: "malformed private human update arguments"}}
   end
+
+  defp human_update_command(action, note) when is_binary(note) and note != "" do
+    %{"action" => action, "note" => note}
+  end
+
+  defp human_update_command(action, _note), do: %{"action" => action}
 
   defp require_kernel_update_run(run) do
     if kernel_run?(run) do
@@ -777,20 +808,28 @@ defmodule FlowkitExec.Recovery do
     end
   end
 
-  defp accept_human_update(runtime, namespace, run, operation_id, action, fingerprint, provenance) do
+  defp accept_human_update(
+         runtime,
+         namespace,
+         run,
+         operation_id,
+         command,
+         fingerprint,
+         provenance
+       ) do
     with :ok <-
            verify_registered_resolver(
              runtime,
              run,
              provenance,
              operation_id,
-             action
+             command
            ),
          {:ok, engine} <- kernel_engine(runtime, run) do
       engine =
         FlowDefinition.enqueue(
           engine,
-          {:apply, "human", operation_id, %{"action" => action}},
+          {:apply, "human", operation_id, command},
           provenance
         )
 
@@ -816,7 +855,7 @@ defmodule FlowkitExec.Recovery do
     end
   end
 
-  defp verify_registered_resolver(runtime, run, provenance, operation_id, action) do
+  defp verify_registered_resolver(runtime, run, provenance, operation_id, command) do
     handlers = runtime.registry.handlers
     state = (run["projections"] || %{})["kernelState"] || %{}
 
@@ -827,7 +866,7 @@ defmodule FlowkitExec.Recovery do
             resolver.(%{
               origin: "human",
               operation_id: operation_id,
-              command: %{"action" => action},
+              command: command,
               state: state["state"] || %{},
               provenance: provenance
             })
@@ -1344,6 +1383,7 @@ defmodule FlowkitExec.Recovery do
       |> Map.put("definitionOrders", previous["definitionOrders"] || %{})
       |> Map.put("kernelDefinitionHash", previous["kernelDefinitionHash"])
       |> Map.put("intentCount", length(intents))
+      |> preserve_private_update_notes(previous)
 
     run =
       run
@@ -1367,6 +1407,50 @@ defmodule FlowkitExec.Recovery do
         end)
 
       Map.put(run, "history", intents_history)
+    end
+  end
+
+  # The interpreter transition event projects only action/actorId. Preserve the
+  # bounded private human Update note on the matching stored transition command
+  # from the queued private envelope; generic updates never carry provenance
+  # and keep their wire shape.
+  defp preserve_private_update_notes(kernel_state, previous) do
+    notes =
+      (previous["commands"] || [])
+      |> Enum.reduce(%{}, fn envelope, acc ->
+        provenance = envelope["provenance"]
+        command = envelope["command"] || %{}
+        note = command["note"]
+
+        if is_map(provenance) and provenance["kind"] == "private-human-update" and
+             is_binary(note) and note != "" do
+          Map.put(acc, envelope["operationId"], note)
+        else
+          acc
+        end
+      end)
+
+    if map_size(notes) == 0 do
+      kernel_state
+    else
+      events =
+        Enum.map(kernel_state["events"] || [], fn
+          %{"t" => "transition", "operationId" => operation_id, "command" => command} = event ->
+            case Map.get(notes, operation_id) do
+              nil ->
+                event
+
+              note ->
+                if command["note"] == note,
+                  do: event,
+                  else: put_in(event, ["command", "note"], note)
+            end
+
+          event ->
+            event
+        end)
+
+      Map.put(kernel_state, "events", events)
     end
   end
 

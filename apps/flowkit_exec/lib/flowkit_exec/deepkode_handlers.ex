@@ -74,6 +74,10 @@ defmodule FlowkitExec.DeepkodeHandlers do
       "kernel.rule:routeTriage" => rule("routeTriage", ["proceed", "reject"], forward),
       "kernel.rule:routeAssess" => rule("routeAssess", ["proceed", "revise", "block"], forward),
       "kernel.rule:allTasksCompleted" => rule("allTasksCompleted", ["complete", "fail"], forward),
+      # Investigation loop rule (Phase 2): maps investigation decisions
+      # (tool/ask/finish/budget-exhausted) to stage actions.
+      "kernel.rule:routeInvestigate" =>
+        rule("routeInvestigate", ["continue", "ask", "finish", "fail"], forward),
       # The trusted single-owner human context is derived in the executor, not
       # accepted from a caller: a human update must carry authenticated
       # provenance persisted on its private queued envelope (outside the user

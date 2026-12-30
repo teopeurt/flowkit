@@ -31,6 +31,7 @@ defmodule FlowkitExec.Service.Handler do
 
   @terminal_statuses ["Completed", "Failed", "Cancelled", "Terminated"]
   @max_revision 9_223_372_036_854_775_807
+  @max_note_chars 4_000
 
   ## Unary contract handlers
 
@@ -169,15 +170,16 @@ defmodule FlowkitExec.Service.Handler do
 
   @doc """
   Private human Update: authenticates the host token before any run disclosure,
-  validates the canonical expected revision and request scope, uses the
-  per-run runtime and delegates the enforced owner/action/CAS/replay rules to
-  `Runtime.update_human/8`.
+  validates the canonical expected revision, request scope and optional bounded
+  note, uses the per-run runtime and delegates the enforced owner/action/CAS/replay
+  rules to `Recovery.update_human_kernel/9`.
   """
   def update(stream, request) do
     config = config!(stream)
     verify_update_authorization!(config, request.authorization)
     expected_revision = parse_expected_revision!(request.expected_revision)
     validate_update_fields!(request)
+    note = validate_update_note!(request.note)
 
     namespace = request.namespace
     run_id = request.run_id
@@ -189,7 +191,7 @@ defmodule FlowkitExec.Service.Handler do
 
         %UpdateResponse{}
         |> put_run(fn ->
-          Runtime.update_human(
+          Recovery.update_human_kernel(
             runtime,
             namespace,
             run_id,
@@ -197,7 +199,8 @@ defmodule FlowkitExec.Service.Handler do
             request.action,
             expected_revision,
             request.project_id,
-            request.card_id
+            request.card_id,
+            note
           )
         end)
 
@@ -506,6 +509,42 @@ defmodule FlowkitExec.Service.Handler do
       unless is_binary(value) and String.trim(value) != "" do
         rpc_error(:invalid_argument, "#{field} must be a non-empty string")
       end
+    end)
+  end
+
+  defp validate_update_note!(note) when note in [nil, ""], do: nil
+
+  defp validate_update_note!(note) when is_binary(note) do
+    cond do
+      not String.valid?(note) ->
+        rpc_error(:invalid_argument, "note must be valid UTF-8")
+
+      note_length(note) > @max_note_chars ->
+        rpc_error(:invalid_argument, "note must be at most 4000 UTF-8 characters")
+
+      invalid_note_character?(note) ->
+        rpc_error(
+          :invalid_argument,
+          "note must not contain control characters other than newline, tab or carriage return"
+        )
+
+      true ->
+        note
+    end
+  end
+
+  defp validate_update_note!(_note) do
+    rpc_error(:invalid_argument, "note must be a string")
+  end
+
+  defp note_length(note), do: length(String.to_charlist(note))
+
+  defp invalid_note_character?(note) do
+    note
+    |> String.to_charlist()
+    |> Enum.any?(fn codepoint ->
+      (codepoint < 0x20 and codepoint not in [0x09, 0x0A, 0x0D]) or
+        codepoint == 0x7F or codepoint in 0x80..0x9F
     end)
   end
 

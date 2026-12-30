@@ -119,6 +119,7 @@ defmodule FlowkitExec.RemoteActivityTest do
                "kernel.rule:routeTriage",
                "kernel.rule:routeAssess",
                "kernel.rule:allTasksCompleted",
+               "kernel.rule:routeInvestigate",
                "kernel.resolve_context"
              ])
 
