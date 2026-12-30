@@ -215,6 +215,7 @@ defmodule FlowkitExecutor.UpdateRequest do
   field(:project_id, 6, type: :string, json_name: "projectId")
   field(:card_id, 7, type: :string, json_name: "cardId")
   field(:authorization, 8, type: :string)
+  field(:note, 9, type: :string)
 end
 
 defmodule FlowkitExecutor.UpdateResponse do

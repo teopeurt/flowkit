@@ -175,6 +175,8 @@ message UpdateRequest {
   string card_id = 7;
   // Existing private activity token; never persisted or logged.
   string authorization = 8;
+  // Optional bounded human note; empty or absent means no note.
+  string note = 9;
 }
 
 message UpdateResponse {
