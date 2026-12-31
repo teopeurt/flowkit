@@ -78,6 +78,15 @@ defmodule FlowkitExec.DeepkodeHandlers do
       # (tool/ask/finish/budget-exhausted) to stage actions.
       "kernel.rule:routeInvestigate" =>
         rule("routeInvestigate", ["continue", "ask", "finish", "fail"], forward),
+      # Implement loop rules (Phase 3): proposal -> approval -> sandbox apply ->
+      # verification -> bounded repair mappings.
+      "kernel.rule:routeProposeChange" =>
+        rule("routeProposeChange", ["continue", "propose", "ask", "fail"], forward),
+      "kernel.rule:routeApplyChange" => rule("routeApplyChange", ["applied", "fail"], forward),
+      "kernel.rule:routeVerifyChange" =>
+        rule("routeVerifyChange", ["pass", "repair", "fail"], forward),
+      "kernel.rule:routeRepairChange" =>
+        rule("routeRepairChange", ["repaired", "give_up"], forward),
       # The trusted single-owner human context is derived in the executor, not
       # accepted from a caller: a human update must carry authenticated
       # provenance persisted on its private queued envelope (outside the user
