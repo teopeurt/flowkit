@@ -124,6 +124,9 @@ defmodule FlowkitExec.RemoteActivityTest do
                "kernel.rule:routeApplyChange",
                "kernel.rule:routeVerifyChange",
                "kernel.rule:routeRepairChange",
+               "kernel.rule:routeCoordPlan",
+               "kernel.rule:routeCoordStep",
+               "kernel.rule:routeCoordSynth",
                "kernel.resolve_context"
              ])
 
