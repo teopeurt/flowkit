@@ -87,6 +87,12 @@ defmodule FlowkitExec.DeepkodeHandlers do
         rule("routeVerifyChange", ["pass", "repair", "fail"], forward),
       "kernel.rule:routeRepairChange" =>
         rule("routeRepairChange", ["repaired", "give_up"], forward),
+      # Coordination loop rules (Phase 4): plan dispatch -> specialist steps ->
+      # synthesis.
+      "kernel.rule:routeCoordPlan" => rule("routeCoordPlan", ["dispatch", "fail"], forward),
+      "kernel.rule:routeCoordStep" =>
+        rule("routeCoordStep", ["continue", "synthesize", "fail"], forward),
+      "kernel.rule:routeCoordSynth" => rule("routeCoordSynth", ["finish", "fail"], forward),
       # The trusted single-owner human context is derived in the executor, not
       # accepted from a caller: a human update must carry authenticated
       # provenance persisted on its private queued envelope (outside the user
